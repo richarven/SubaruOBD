@@ -2,82 +2,132 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="horizontal"
-    android:padding="8dp"
+    android:orientation="vertical"
     android:background="#121212">
 
+    <!-- 顶部标题栏 -->
     <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:orientation="vertical"
-        android:paddingEnd="8dp">
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="12dp"
+        android:background="#1565C0">
 
         <TextView
-            android:id="@+id/tv_data"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
+            android:layout_width="0dp"
             android:layout_weight="1"
-            android:textSize="15sp"
-            android:textColor="#ffffff"
-            android:background="#22000000"
-            android:padding="8dp"
-            android:text="未连接设备"/>
-
-        <LinearLayout
-            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="8dp">
+            android:text="Subaru OBD 力狮2.5GT"
+            android:textColor="#ffffff"
+            android:textSize="18sp"
+            android:textStyle="bold"/>
+    </LinearLayout>
+
+    <!-- 中间主体：左侧导航 + 右侧内容 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <!-- 左侧功能导航 -->
+        <LinearLayout
+            android:layout_width="160dp"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:padding="4dp"
+            android:background="#1E1E1E">
 
             <Button
-                android:id="@+id/btn_connect"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="连接蓝牙"/>
+                android:id="@+id/btn_dashboard"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="仪表板"
+                android:textSize="14sp"
+                android:layout_marginBottom="4dp"/>
+
+            <Button
+                android:id="@+id/btn_realtime"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="实时数据"
+                android:textSize="14sp"
+                android:layout_marginBottom="4dp"/>
+
+            <Button
+                android:id="@+id/btn_chart"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="氧传感波形"
+                android:textSize="14sp"
+                android:layout_marginBottom="4dp"/>
 
             <Button
                 android:id="@+id/btn_dtc"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="读故障码"/>
-
-            <Button
-                android:id="@+id/btn_clear"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="清故障码"/>
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="4dp">
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="故障码诊断"
+                android:textSize="14sp"
+                android:layout_marginBottom="4dp"/>
 
             <Button
                 android:id="@+id/btn_guide"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="氧传感器参考"/>
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="标定参考"
+                android:textSize="14sp"
+                android:layout_marginBottom="4dp"/>
 
             <Button
                 android:id="@+id/btn_log"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="查看日志"/>
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="运行日志"
+                android:textSize="14sp"/>
         </LinearLayout>
+
+        <!-- 右侧内容区 -->
+        <FrameLayout
+            android:id="@+id/content_container"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="match_parent"
+            android:padding="8dp"/>
     </LinearLayout>
 
-    <com.github.mikephil.charting.charts.LineChart
-        android:id="@+id/chart"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"/>
+    <!-- 底部状态栏 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="12dp"
+        android:background="#1E1E1E">
+
+        <TextView
+            android:id="@+id/tv_elm_status"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:text="ELM连接：已断开"
+            android:textColor="#FF5252"/>
+
+        <TextView
+            android:id="@+id/tv_ecu_status"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:text="ECU连接：已断开"
+            android:textColor="#FF5252"/>
+
+        <Button
+            android:id="@+id/btn_connect"
+            android:layout_width="100dp"
+            android:layout_height="40dp"
+            android:text="连接"
+            android:background="#2E7D32"
+            android:textColor="#ffffff"/>
+    </LinearLayout>
 
 </LinearLayout>
