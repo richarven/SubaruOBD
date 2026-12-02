@@ -42,7 +42,7 @@
             <Button
                 android:id="@+id/btn_dashboard"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="44dp"
                 android:text="仪表板"
                 android:textSize="14sp"
                 android:layout_marginBottom="4dp"/>
@@ -50,15 +50,23 @@
             <Button
                 android:id="@+id/btn_realtime"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="44dp"
                 android:text="实时数据"
+                android:textSize="14sp"
+                android:layout_marginBottom="4dp"/>
+
+            <Button
+                android:id="@+id/btn_boost_chart"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:text="涡轮波形"
                 android:textSize="14sp"
                 android:layout_marginBottom="4dp"/>
 
             <Button
                 android:id="@+id/btn_chart"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="44dp"
                 android:text="氧传感波形"
                 android:textSize="14sp"
                 android:layout_marginBottom="4dp"/>
@@ -66,15 +74,23 @@
             <Button
                 android:id="@+id/btn_dtc"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:text="故障码诊断"
+                android:layout_height="44dp"
+                android:text="故障诊断"
+                android:textSize="14sp"
+                android:layout_marginBottom="4dp"/>
+
+            <Button
+                android:id="@+id/btn_onekey"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:text="一键检测"
                 android:textSize="14sp"
                 android:layout_marginBottom="4dp"/>
 
             <Button
                 android:id="@+id/btn_guide"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="44dp"
                 android:text="标定参考"
                 android:textSize="14sp"
                 android:layout_marginBottom="4dp"/>
@@ -82,7 +98,7 @@
             <Button
                 android:id="@+id/btn_log"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="44dp"
                 android:text="运行日志"
                 android:textSize="14sp"/>
         </LinearLayout>
@@ -99,7 +115,7 @@
     <!-- 底部状态栏 -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="52dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingHorizontal="12dp"
@@ -110,24 +126,36 @@
             android:layout_width="0dp"
             android:layout_weight="1"
             android:layout_height="wrap_content"
-            android:text="ELM连接：已断开"
-            android:textColor="#FF5252"/>
+            android:text="ELM：已断开"
+            android:textColor="#FF5252"
+            android:textSize="13sp"/>
 
         <TextView
             android:id="@+id/tv_ecu_status"
             android:layout_width="0dp"
             android:layout_weight="1"
             android:layout_height="wrap_content"
-            android:text="ECU连接：已断开"
-            android:textColor="#FF5252"/>
+            android:text="ECU：未连接"
+            android:textColor="#FF5252"
+            android:textSize="13sp"/>
+
+        <TextView
+            android:id="@+id/tv_battery"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:text="电瓶：-- V"
+            android:textColor="#ffffff"
+            android:textSize="13sp"/>
 
         <Button
             android:id="@+id/btn_connect"
-            android:layout_width="100dp"
-            android:layout_height="40dp"
+            android:layout_width="90dp"
+            android:layout_height="36dp"
             android:text="连接"
             android:background="#2E7D32"
-            android:textColor="#ffffff"/>
+            android:textColor="#ffffff"
+            android:textSize="13sp"/>
     </LinearLayout>
 
 </LinearLayout>
