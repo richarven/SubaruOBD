@@ -4,6 +4,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
+    <!-- 第一行：转速 + 涡轮压力 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -18,7 +19,7 @@
             android:gravity="center"
             android:text="0\nrpm"
             android:textColor="#ffffff"
-            android:textSize="32sp"
+            android:textSize="30sp"
             android:background="#222222"
             android:layout_marginEnd="4dp"/>
 
@@ -30,17 +31,18 @@
             android:gravity="center"
             android:text="0.0\nbar"
             android:textColor="#FF9800"
-            android:textSize="32sp"
+            android:textSize="30sp"
             android:background="#222222"
             android:layout_marginStart="4dp"/>
     </LinearLayout>
 
+    <!-- 第二行：水温 + 空燃比 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:orientation="horizontal"
-        android:layout_marginTop="8dp">
+        android:layout_marginTop="6dp">
 
         <TextView
             android:id="@+id/tv_ect"
@@ -50,7 +52,7 @@
             android:gravity="center"
             android:text="0\n℃水温"
             android:textColor="#ffffff"
-            android:textSize="24sp"
+            android:textSize="22sp"
             android:background="#222222"
             android:layout_marginEnd="4dp"/>
 
@@ -62,7 +64,40 @@
             android:gravity="center"
             android:text="0\n空燃比"
             android:textColor="#ffffff"
-            android:textSize="24sp"
+            android:textSize="22sp"
+            android:background="#222222"
+            android:layout_marginStart="4dp"/>
+    </LinearLayout>
+
+    <!-- 第三行：电瓶电压 + 节气门开度 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal"
+        android:layout_marginTop="6dp">
+
+        <TextView
+            android:id="@+id/tv_battery_dash"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="0.0\nV电瓶"
+            android:textColor="#4CAF50"
+            android:textSize="22sp"
+            android:background="#222222"
+            android:layout_marginEnd="4dp"/>
+
+        <TextView
+            android:id="@+id/tv_throttle"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="0\n%节气门"
+            android:textColor="#ffffff"
+            android:textSize="22sp"
             android:background="#222222"
             android:layout_marginStart="4dp"/>
     </LinearLayout>
