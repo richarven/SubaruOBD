@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <TextView
+        android:id="@+id/tv_onekey_result"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:textColor="#ffffff"
+        android:textSize="15sp"
+        android:background="#222222"
+        android:padding="8dp"
+        android:text="选择检测项目，连接设备后开始检测"/>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:layout_marginTop="8dp">
+
+        <Button
+            android:id="@+id/btn_test_battery"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="电瓶健康检测"/>
+
+        <Button
+            android:id="@+id/btn_test_throttle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="节气门积碳检测"
+            android:layout_marginTop="4dp"/>
+
+        <Button
+            android:id="@+id/btn_test_emission"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="排放就绪检测"
+            android:layout_marginTop="4dp"/>
+    </LinearLayout>
+
+</LinearLayout>
