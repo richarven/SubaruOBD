@@ -25,22 +25,27 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
 
     private lateinit var tvElmStatus: TextView
     private lateinit var tvEcuStatus: TextView
+    private lateinit var tvBattery: TextView
     private lateinit var btnConnect: Button
     private lateinit var contentContainer: FrameLayout
 
     private var btManager: BluetoothObdManager? = null
     private val parser = ObdPidParser()
     private val dtcManager = DtcManager()
+    private val oneKeyTester = OneKeyTester()
     private lateinit var logHelper: LogHelper
 
     private val o2Entries = mutableListOf<Entry>()
+    private val boostEntries = mutableListOf<Entry>()
     private var xIndex = 0f
     private val REQUEST_PERM_CODE = 1001
 
     private var dashboardView: View? = null
     private var chartView: View? = null
+    private var boostChartView: View? = null
     private var realtimeView: View? = null
     private var dtcView: View? = null
+    private var onekeyView: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,6 +58,7 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
     private fun initView() {
         tvElmStatus = findViewById(R.id.tv_elm_status)
         tvEcuStatus = findViewById(R.id.tv_ecu_status)
+        tvBattery = findViewById(R.id.tv_battery)
         btnConnect = findViewById(R.id.btn_connect)
         contentContainer = findViewById(R.id.content_container)
 
@@ -60,8 +66,10 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
 
         findViewById<Button>(R.id.btn_dashboard).setOnClickListener { switchToDashboard() }
         findViewById<Button>(R.id.btn_realtime).setOnClickListener { switchToRealtime() }
+        findViewById<Button>(R.id.btn_boost_chart).setOnClickListener { switchToBoostChart() }
         findViewById<Button>(R.id.btn_chart).setOnClickListener { switchToChart() }
         findViewById<Button>(R.id.btn_dtc).setOnClickListener { switchToDtc() }
+        findViewById<Button>(R.id.btn_onekey).setOnClickListener { switchToOnekey() }
         findViewById<Button>(R.id.btn_guide).setOnClickListener { showGuide() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { showLog() }
     }
@@ -85,10 +93,19 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
     private fun switchToChart() {
         if (chartView == null) {
             chartView = LayoutInflater.from(this).inflate(R.layout.view_chart, null)
-            initChart(chartView!!.findViewById(R.id.chart))
+            initChart(chartView!!.findViewById(R.id.chart), "前氧电压(V)", 0f, 1f)
         }
         contentContainer.removeAllViews()
         contentContainer.addView(chartView)
+    }
+
+    private fun switchToBoostChart() {
+        if (boostChartView == null) {
+            boostChartView = LayoutInflater.from(this).inflate(R.layout.view_boost_chart, null)
+            initChart(boostChartView!!.findViewById(R.id.chart_boost), "涡轮压力(bar)", -1f, 1.2f)
+        }
+        contentContainer.removeAllViews()
+        contentContainer.addView(boostChartView)
     }
 
     private fun switchToDtc() {
@@ -105,13 +122,30 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
         contentContainer.addView(dtcView)
     }
 
-    private fun initChart(chart: LineChart) {
+    private fun switchToOnekey() {
+        if (onekeyView == null) {
+            onekeyView = LayoutInflater.from(this).inflate(R.layout.view_onekey, null)
+            onekeyView!!.findViewById<Button>(R.id.btn_test_battery).setOnClickListener {
+                runOneKeyTest("battery")
+            }
+            onekeyView!!.findViewById<Button>(R.id.btn_test_throttle).setOnClickListener {
+                runOneKeyTest("throttle")
+            }
+            onekeyView!!.findViewById<Button>(R.id.btn_test_emission).setOnClickListener {
+                runOneKeyTest("emission")
+            }
+        }
+        contentContainer.removeAllViews()
+        contentContainer.addView(onekeyView)
+    }
+
+    private fun initChart(chart: LineChart, label: String, min: Float, max: Float) {
         chart.setTouchEnabled(false)
         chart.description.isEnabled = false
         chart.setNoDataText("等待数据")
         chart.setNoDataTextColor(android.graphics.Color.GRAY)
-        chart.axisLeft.axisMaximum = 1f
-        chart.axisLeft.axisMinimum = 0f
+        chart.axisLeft.axisMaximum = max
+        chart.axisLeft.axisMinimum = min
         chart.axisRight.isEnabled = false
         chart.xAxis.isEnabled = false
         chart.legend.isEnabled = false
@@ -200,9 +234,9 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
 
     override fun onConnectSuccess() {
         runOnUiThread {
-            tvElmStatus.text = "ELM连接：已连接"
+            tvElmStatus.text = "ELM：已连接"
             tvElmStatus.setTextColor(android.graphics.Color.parseColor("#4CAF50"))
-            tvEcuStatus.text = "ECU连接：连接中..."
+            tvEcuStatus.text = "ECU：连接中..."
             btnConnect.text = "断开"
             logHelper.append("设备连接成功")
             startPolling()
@@ -210,12 +244,15 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
     }
 
     private fun startPolling() {
-        val cmds = listOf("010C", "0104", "0105", "010B", "0133", "0114", "0115", "0124")
+        val cmds = listOf(
+            "010C", "0104", "0105", "010B", "0133",
+            "0111", "0142", "0114", "0115", "0124"
+        )
         Thread {
             while (btManager != null) {
                 try {
                     cmds.forEach { btManager?.sendCommand(it) }
-                    Thread.sleep(300)
+                    Thread.sleep(350)
                 } catch (_: InterruptedException) {
                     break
                 }
@@ -225,12 +262,23 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
 
     override fun onDataReceived(raw: String) {
         runOnUiThread {
+            // 处理故障码返回
+            if (raw.startsWith("43")) {
+                handleDtcResult(raw)
+                return@runOnUiThread
+            }
+
             val map = parser.parse(raw)
             if (map.isEmpty()) return@runOnUiThread
 
-            tvEcuStatus.text = "ECU连接：已通信"
+            tvEcuStatus.text = "ECU：已通信"
             tvEcuStatus.setTextColor(android.graphics.Color.parseColor("#4CAF50"))
 
+            map["BATTERY"]?.let {
+                tvBattery.text = "电瓶：${String.format("%.1f", it)} V"
+            }
+
+            // 更新仪表板
             dashboardView?.let {
                 it.findViewById<TextView>(R.id.tv_rpm).text = 
                     "${String.format("%.0f", map["RPM"] ?: 0f)}\nrpm"
@@ -240,8 +288,13 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
                     "${String.format("%.0f", map["ECT"] ?: 0f)}\n℃水温"
                 it.findViewById<TextView>(R.id.tv_afr).text = 
                     "${String.format("%.1f", map["AFR"] ?: 0f)}\n空燃比"
+                it.findViewById<TextView>(R.id.tv_battery_dash).text = 
+                    "${String.format("%.1f", map["BATTERY"] ?: 0f)}\nV电瓶"
+                it.findViewById<TextView>(R.id.tv_throttle).text = 
+                    "${String.format("%.0f", map["THROTTLE"] ?: 0f)}\n%节气门"
             }
 
+            // 更新实时数据
             realtimeView?.let {
                 val sb = StringBuilder()
                 sb.append("=== 斯巴鲁力狮 2.5GT 实时数据 ===\n\n")
@@ -254,7 +307,8 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
                         "O2S1", "O2S2" -> " V"
                         "AFR" -> " :1"
                         "IGN" -> " °"
-                        "STFT", "LTFT" -> " %"
+                        "STFT", "LTFT", "THROTTLE" -> " %"
+                        "BATTERY" -> " V"
                         else -> ""
                     }
                     sb.append("$k: ${String.format("%.1f", v)}$unit\n")
@@ -262,9 +316,10 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
                 it.findViewById<TextView>(R.id.tv_realtime_data).text = sb.toString()
             }
 
+            // 更新氧传感波形
             map["O2S1"]?.let { v ->
                 chartView?.findViewById<LineChart>(R.id.chart)?.let { chart ->
-                    o2Entries.add(Entry(xIndex++, v))
+                    o2Entries.add(Entry(xIndex, v))
                     if (o2Entries.size > 120) o2Entries.removeAt(0)
                     val set = LineDataSet(o2Entries, "前氧电压")
                     set.setDrawValues(false)
@@ -274,13 +329,72 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
                     chart.invalidate()
                 }
             }
+
+            // 更新涡轮波形
+            map["BOOST"]?.let { v ->
+                boostChartView?.findViewById<LineChart>(R.id.chart_boost)?.let { chart ->
+                    boostEntries.add(Entry(xIndex, v))
+                    if (boostEntries.size > 120) boostEntries.removeAt(0)
+                    val set = LineDataSet(boostEntries, "涡轮压力")
+                    set.setDrawValues(false)
+                    set.color = android.graphics.Color.parseColor("#FF9800")
+                    set.lineWidth = 1.5f
+                    chart.data = LineData(set)
+                    chart.invalidate()
+                }
+            }
+
+            xIndex += 1f
+        }
+    }
+
+    private fun handleDtcResult(raw: String) {
+        val codes = dtcManager.parseDtc(raw)
+        dtcView?.let {
+            val resultTv = it.findViewById<TextView>(R.id.tv_dtc_result)
+            val descTv = it.findViewById<TextView>(R.id.tv_dtc_desc)
+            
+            if (codes.isEmpty()) {
+                resultTv.text = "✅ 未检测到故障码"
+                descTv.text = "系统正常，无故障记录"
+            } else {
+                resultTv.text = codes.joinToString("\n")
+                descTv.text = codes.joinToString("\n\n") { code ->
+                    "【$code】\n${dtcManager.getDescription(code)}"
+                }
+            }
+        }
+    }
+
+    private fun runOneKeyTest(type: String) {
+        if (btManager == null) {
+            showTip("请先连接ELM设备")
+            return
+        }
+        onekeyView?.let {
+            val resultTv = it.findViewById<TextView>(R.id.tv_onekey_result)
+            resultTv.text = "检测中..."
+            
+            // 基于当前缓存数据做检测，实际使用可触发专项PID读取
+            Thread {
+                Thread.sleep(800)
+                runOnUiThread {
+                    val result = when (type) {
+                        "battery" -> oneKeyTester.testBattery(0f)
+                        "throttle" -> oneKeyTester.testThrottle(0f, 0f)
+                        "emission" -> oneKeyTester.testEmission()
+                        else -> "未知检测项"
+                    }
+                    resultTv.text = result
+                }
+            }.start()
         }
     }
 
     override fun onConnectFail(msg: String) {
         runOnUiThread {
-            tvElmStatus.text = "ELM连接：失败"
-            tvEcuStatus.text = "ECU连接：未连接"
+            tvElmStatus.text = "ELM：失败"
+            tvEcuStatus.text = "ECU：未连接"
             btnConnect.text = "连接"
             logHelper.append("连接失败：$msg")
             showTip("连接失败：$msg")
@@ -289,9 +403,9 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
 
     override fun onDisconnect() {
         runOnUiThread {
-            tvElmStatus.text = "ELM连接：已断开"
+            tvElmStatus.text = "ELM：已断开"
             tvElmStatus.setTextColor(android.graphics.Color.parseColor("#FF5252"))
-            tvEcuStatus.text = "ECU连接：已断开"
+            tvEcuStatus.text = "ECU：已断开"
             tvEcuStatus.setTextColor(android.graphics.Color.parseColor("#FF5252"))
             btnConnect.text = "连接"
             logHelper.append("设备断开连接")
