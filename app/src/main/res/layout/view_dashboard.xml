@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tv_rpm"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="0\nrpm"
+            android:textColor="#ffffff"
+            android:textSize="32sp"
+            android:background="#222222"
+            android:layout_marginEnd="4dp"/>
+
+        <TextView
+            android:id="@+id/tv_boost"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="0.0\nbar"
+            android:textColor="#FF9800"
+            android:textSize="32sp"
+            android:background="#222222"
+            android:layout_marginStart="4dp"/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal"
+        android:layout_marginTop="8dp">
+
+        <TextView
+            android:id="@+id/tv_ect"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="0\n℃水温"
+            android:textColor="#ffffff"
+            android:textSize="24sp"
+            android:background="#222222"
+            android:layout_marginEnd="4dp"/>
+
+        <TextView
+            android:id="@+id/tv_afr"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="0\n空燃比"
+            android:textColor="#ffffff"
+            android:textSize="24sp"
+            android:background="#222222"
+            android:layout_marginStart="4dp"/>
+    </LinearLayout>
+
+</LinearLayout>
