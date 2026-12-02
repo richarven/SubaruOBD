@@ -2,104 +2,52 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:padding="8dp">
 
-    <!-- 第一行：转速 + 涡轮压力 -->
-    <LinearLayout
+    <TextView
+        android:id="@+id/tv_dtc_result"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:orientation="horizontal">
+        android:textColor="#ffffff"
+        android:textSize="15sp"
+        android:background="#222222"
+        android:padding="8dp"
+        android:text="点击读取故障码"/>
 
-        <TextView
-            android:id="@+id/tv_rpm"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="0\nrpm"
-            android:textColor="#ffffff"
-            android:textSize="30sp"
-            android:background="#222222"
-            android:layout_marginEnd="4dp"/>
-
-        <TextView
-            android:id="@+id/tv_boost"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="0.0\nbar"
-            android:textColor="#FF9800"
-            android:textSize="30sp"
-            android:background="#222222"
-            android:layout_marginStart="4dp"/>
-    </LinearLayout>
-
-    <!-- 第二行：水温 + 空燃比 -->
-    <LinearLayout
+    <TextView
+        android:id="@+id/tv_dtc_desc"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:textColor="#FFCC80"
+        android:textSize="14sp"
+        android:background="#2A2A2A"
+        android:padding="8dp"
+        android:layout_marginTop="6dp"
+        android:text="故障释义将在此显示"/>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:layout_marginTop="6dp">
+        android:layout_marginTop="8dp">
 
-        <TextView
-            android:id="@+id/tv_ect"
+        <Button
+            android:id="@+id/btn_read_dtc"
             android:layout_width="0dp"
             android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="0\n℃水温"
-            android:textColor="#ffffff"
-            android:textSize="22sp"
-            android:background="#222222"
-            android:layout_marginEnd="4dp"/>
+            android:layout_height="wrap_content"
+            android:text="读取故障码"/>
 
-        <TextView
-            android:id="@+id/tv_afr"
+        <Button
+            android:id="@+id/btn_clear_dtc"
             android:layout_width="0dp"
             android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="0\n空燃比"
-            android:textColor="#ffffff"
-            android:textSize="22sp"
-            android:background="#222222"
-            android:layout_marginStart="4dp"/>
-    </LinearLayout>
-
-    <!-- 第三行：电瓶电压 + 节气门开度 -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="horizontal"
-        android:layout_marginTop="6dp">
-
-        <TextView
-            android:id="@+id/tv_battery_dash"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="0.0\nV电瓶"
-            android:textColor="#4CAF50"
-            android:textSize="22sp"
-            android:background="#222222"
-            android:layout_marginEnd="4dp"/>
-
-        <TextView
-            android:id="@+id/tv_throttle"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="0\n%节气门"
-            android:textColor="#ffffff"
-            android:textSize="22sp"
-            android:background="#222222"
-            android:layout_marginStart="4dp"/>
+            android:layout_height="wrap_content"
+            android:text="清除故障码"
+            android:layout_marginStart="8dp"/>
     </LinearLayout>
 
 </LinearLayout>
