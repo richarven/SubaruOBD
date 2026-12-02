@@ -14,7 +14,9 @@ class ObdPidParser {
         "AFR" to "怠速14.5~15.2；增压工况11.5~13.5",
         "IGN" to "怠速8~15°；增压随负荷减小",
         "STFT" to "±10%以内正常；超±15%检查漏气/喷油",
-        "LTFT" to "±10%以内正常；长期偏移需校准"
+        "LTFT" to "±10%以内正常；长期偏移需校准",
+        "THROTTLE" to "怠速0~5%；全开>90%",
+        "BATTERY" to "熄火12.2~12.8V；着车13.5~14.5V"
     )
 
     fun parse(raw: String): HashMap<String, Float> {
@@ -48,6 +50,16 @@ class ObdPidParser {
         if (result.containsKey("MAP_KPA") && result.containsKey("ATM_KPA")) {
             val boost = (result["MAP_KPA"]!! - result["ATM_KPA"]!!) / 100f
             result["BOOST"] = boost
+        }
+        if (line.startsWith("4111") && line.length >= 6) {
+            val throttle = line.substring(4, 6).toInt(16) * 100f / 255f
+            result["THROTTLE"] = throttle
+        }
+        if (line.startsWith("4142") && line.length >= 8) {
+            val a = line.substring(4, 6).toInt(16)
+            val b = line.substring(6, 8).toInt(16)
+            val bat = (256 * a + b) / 1000f
+            result["BATTERY"] = bat
         }
         if (line.startsWith("4114") && line.length >= 6) {
             val o2 = line.substring(4, 6).toInt(16) / 200f
