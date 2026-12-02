@@ -1,13 +1,17 @@
 package com.autoscan.legacyobd
 
+import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import com.github.mikephil.charting.charts.LineChart
 import com.github.mikephil.charting.data.Entry
 import com.github.mikephil.charting.data.LineData
@@ -30,6 +34,7 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
 
     private val o2Entries = mutableListOf<Entry>()
     private var xIndex = 0f
+    private val REQUEST_BT_PERM = 1001
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,7 +53,7 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
         btnGuide = findViewById(R.id.btn_guide)
         btnLog = findViewById(R.id.btn_log)
 
-        btnConnect.setOnClickListener { scanBluetooth() }
+        btnConnect.setOnClickListener { checkPermissionAndScan() }
         btnDtc.setOnClickListener { btManager?.sendCommand(dtcManager.readCmd) }
         btnClear.setOnClickListener { showClearConfirm() }
         btnGuide.setOnClickListener { showGuide() }
@@ -62,26 +67,69 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
         chart.axisLeft.axisMinimum = 0f
     }
 
-    private fun scanBluetooth() {
-        val btAdapter = BluetoothAdapter.getDefaultAdapter()
-        if (btAdapter == null) {
-            showTip("设备不支持蓝牙")
-            return
+    private fun checkPermissionAndScan() {
+        val hasLocation = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (hasLocation) {
+            scanBluetooth()
+        } else {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
+                REQUEST_BT_PERM
+            )
         }
-        if (!btAdapter.isEnabled) {
-            startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
-            return
-        }
-        val devices = btAdapter.bondedDevices.toList()
-        val items = devices.map { "${it.name}\n${it.address}" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("选择ELM327设备")
-            .setItems(items) { _, which ->
-                btManager?.close()
-                btManager = BluetoothObdManager(this)
-                btManager?.connect(devices[which])
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_BT_PERM) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                scanBluetooth()
+            } else {
+                showTip("需要位置权限才能扫描蓝牙设备")
             }
-            .show()
+        }
+    }
+
+    private fun scanBluetooth() {
+        try {
+            val btAdapter = BluetoothAdapter.getDefaultAdapter()
+            if (btAdapter == null) {
+                showTip("设备不支持蓝牙")
+                return
+            }
+            if (!btAdapter.isEnabled) {
+                startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                return
+            }
+            val devices = btAdapter.bondedDevices.toList()
+            if (devices.isEmpty()) {
+                showTip("请先在系统设置里配对ELM327设备")
+                return
+            }
+            val items = devices.map { "${it.name}\n${it.address}" }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("选择ELM327设备")
+                .setItems(items) { _, which ->
+                    btManager?.close()
+                    btManager = BluetoothObdManager(this)
+                    btManager?.connect(devices[which])
+                }
+                .show()
+        } catch (e: SecurityException) {
+            showTip("蓝牙权限不足：${e.message}")
+            logHelper.append("权限异常：${e.message}")
+        } catch (e: Exception) {
+            showTip("启动蓝牙失败：${e.message}")
+            logHelper.append("蓝牙启动异常：${e.message}")
+        }
     }
 
     override fun onConnectSuccess() {
@@ -96,8 +144,12 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
         val cmds = listOf("010C", "0104", "0105", "010B", "0133", "0114", "0115", "0124")
         Thread {
             while (btManager != null) {
-                cmds.forEach { btManager?.sendCommand(it) }
-                Thread.sleep(300)
+                try {
+                    cmds.forEach { btManager?.sendCommand(it) }
+                    Thread.sleep(300)
+                } catch (_: InterruptedException) {
+                    break
+                }
             }
         }.start()
     }
