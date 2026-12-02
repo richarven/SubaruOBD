@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.widget.Button
 import android.widget.TextView
@@ -34,7 +35,7 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
 
     private val o2Entries = mutableListOf<Entry>()
     private var xIndex = 0f
-    private val REQUEST_BT_PERM = 1001
+    private val REQUEST_PERM_CODE = 1001
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,23 +63,45 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
 
     private fun initChart() {
         chart.setTouchEnabled(false)
-        chart.description.text = "前氧传感器电压(V)"
+        chart.description.isEnabled = false
+        chart.setNoDataText("等待连接设备")
+        chart.setNoDataTextColor(android.graphics.Color.GRAY)
         chart.axisLeft.axisMaximum = 1f
         chart.axisLeft.axisMinimum = 0f
+        chart.axisRight.isEnabled = false
+        chart.xAxis.isEnabled = false
+        chart.legend.isEnabled = false
+        chart.setBackgroundColor(android.graphics.Color.parseColor("#22000000"))
     }
 
     private fun checkPermissionAndScan() {
-        val hasLocation = ContextCompat.checkSelfPermission(
-            this, Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
+        val permissions = mutableListOf<String>()
+        
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // 安卓12+ 申请蓝牙专属权限
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) 
+                != PackageManager.PERMISSION_GRANTED) {
+                permissions.add(Manifest.permission.BLUETOOTH_SCAN)
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) 
+                != PackageManager.PERMISSION_GRANTED) {
+                permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+        } else {
+            // 安卓11及以下 申请位置权限
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) 
+                != PackageManager.PERMISSION_GRANTED) {
+                permissions.add(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+        }
 
-        if (hasLocation) {
+        if (permissions.isEmpty()) {
             scanBluetooth()
         } else {
             ActivityCompat.requestPermissions(
                 this,
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
-                REQUEST_BT_PERM
+                permissions.toTypedArray(),
+                REQUEST_PERM_CODE
             )
         }
     }
@@ -89,11 +112,12 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_BT_PERM) {
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+        if (requestCode == REQUEST_PERM_CODE) {
+            val allGranted = grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            if (allGranted) {
                 scanBluetooth()
             } else {
-                showTip("需要位置权限才能扫描蓝牙设备")
+                showTip("蓝牙权限被拒绝，无法扫描设备")
             }
         }
     }
@@ -182,6 +206,8 @@ class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
                 if (o2Entries.size > 120) o2Entries.removeAt(0)
                 val set = LineDataSet(o2Entries, "前氧电压")
                 set.setDrawValues(false)
+                set.color = android.graphics.Color.parseColor("#FF6200EE")
+                set.lineWidth = 1.5f
                 chart.data = LineData(set)
                 chart.invalidate()
             }
