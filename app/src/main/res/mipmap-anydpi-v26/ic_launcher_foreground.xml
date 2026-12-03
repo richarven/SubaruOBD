@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 背景底，用于定位，实际自适应图标背景由系统提供 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M0,0h108v108h-108z"/>
+
+    <!-- 圆角徽章外框 -->
+    <path
+        android:fillColor="#131c2b"
+        android:pathData="M18,14h72c6,0 10,4 10,10v60c0,6 -4,10 -10,10h-72c-6,0 -10,-4 -10,-10v-60c0,-6 4,-10 10,-10z"/>
+
+    <path
+        android:fillColor="#1f2a3b"
+        android:pathData="M20,16h68c4,0 8,4 8,8v56c0,4 -4,8 -8,8h-68c-4,0 -8,-4 -8,-8v-56c0,-4 4,-8 8,-8z"/>
+
+    <!-- 椭圆徽章底 -->
+    <path
+        android:fillColor="#0b1220"
+        android:pathData="M54,30 C74,30 86,40 86,54 C86,68 74,78 54,78 C34,78 22,68 22,54 C22,40 34,30 54,30 Z"/>
+
+    <path
+        android:fillColor="#1f2a3b"
+        android:pathData="M54,32 C72,32 84,41 84,54 C84,67 72,76 54,76 C36,76 24,67 24,54 C24,41 36,32 54,32 Z"/>
+
+    <!-- 红色涡轮核心 -->
+    <path
+        android:fillColor="#330000"
+        android:pathData="M54,36 C70,36 80,44 80,54 C80,64 70,72 54,72 C38,72 28,64 28,54 C28,44 38,36 54,36 Z"/>
+
+    <path
+        android:fillColor="#7a0000"
+        android:pathData="M54,38 C68,38 78,46 78,54 C78,62 68,70 54,70 C40,70 30,62 30,54 C30,46 40,38 54,38 Z"/>
+
+    <!-- 涡轮叶片 -->
+    <path
+        android:fillColor="#ff2200"
+        android:pathData="M54,42 L62,36 L60,44 Z"/>
+    <path
+        android:fillColor="#ff2200"
+        android:pathData="M54,42 L70,40 L66,48 Z"/>
+    <path
+        android:fillColor="#ff2200"
+        android:pathData="M54,66 L62,72 L60,64 Z"/>
+    <path
+        android:fillColor="#ff2200"
+        android:pathData="M54,66 L70,68 L66,60 Z"/>
+    <path
+        android:fillColor="#ff2200"
+        android:pathData="M54,42 L46,36 L48,44 Z"/>
+    <path
+        android:fillColor="#ff2200"
+        android:pathData="M54,42 L38,40 L42,48 Z"/>
+    <path
+        android:fillColor="#ff2200"
+        android:pathData="M54,66 L46,72 L48,64 Z"/>
+    <path
+        android:fillColor="#ff2200"
+        android:pathData="M54,66 L38,68 L42,60 Z"/>
+
+    <!-- 中心脉冲线 -->
+    <path
+        android:fillColor="#ff6600"
+        android:pathData="M34,54 L40,54 L42,50 L44,58 L46,52 L48,56 L50,50 L52,56 L54,52 L56,56 L58,50 L60,56 L62,52 L64,58 L66,54 L74,54"
+        android:strokeWidth="1.2"
+        android:strokeColor="#ffaa00"/>
+
+    <!-- Subaru 椭圆银标 -->
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M54,44 C66,44 74,49 74,54 C74,59 66,64 54,64 C42,64 34,59 34,54 C34,49 42,44 54,44 Z"/>
+
+    <path
+        android:fillColor="#0b1220"
+        android:pathData="M54,46 C64,46 72,50 72,54 C72,58 64,62 54,62 C44,62 36,58 36,54 C36,50 44,46 54,46 Z"/>
+
+    <!-- 星形标志 -->
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M48,52 L50,48 L52,52 L54,46 L56,52 L58,48 L60,52 L58,54 L60,56 L58,54 L56,58 L54,54 L52,58 L50,54 L48,56 Z"/>
+
+    <!-- 底部 Subaru 文字 -->
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M34,84 L36,84 L36.6,86 L37.2,84 L39,84 L39,88 L37.6,88 L37.2,86.6 L36.8,88 L35.4,88 Z"/>
+
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M40,84 L42,84 L42.4,85 L42,85.4 L41.8,84.8 L40.4,84.8 L40.4,85.6 L42,85.6 L42,87 L40.4,87 L40.4,87.4 L42,87.4 L42,88 L40,88 Z"/>
+
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M43,84 L45,84 L45.4,85 L45,85.4 L44.8,84.8 L43.4,84.8 L43.4,85.6 L45,85.6 L45,87 L43.4,87 L43.4,87.4 L45,87.4 L45,88 L43,88 Z"/>
+
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M46,84 L48,84 L48.4,85 L48,85.4 L47.8,84.8 L46.4,84.8 L46.4,85.6 L48,85.6 L48,87 L46.4,87 L46.4,87.4 L48,87.4 L48,88 L46,88 Z"/>
+
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M49,84 L51,84 L51.4,85 L51,85.4 L50.8,84.8 L49.4,84.8 L49.4,85.6 L51,85.6 L51,87 L49.4,87 L49.4,87.4 L51,87.4 L51,88 L49,88 Z"/>
+
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M52,84 L54,84 L54.4,85 L54,85.4 L53.8,84.8 L52.4,84.8 L52.4,85.6 L54,85.6 L54,87 L52.4,87 L52.4,87.4 L54,87.4 L54,88 L52,88 Z"/>
+
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M55,84 L57,84 L57.4,85 L57,85.4 L56.8,84.8 L55.4,84.8 L55.4,85.6 L57,85.6 L57,87 L55.4,87 L55.4,87.4 L57,87.4 L57,88 L55,88 Z"/>
+
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M58,84 L60,84 L60.4,85 L60,85.4 L59.8,84.8 L58.4,84.8 L58.4,85.6 L60,85.6 L60,87 L58.4,87 L58.4,87.4 L60,87.4 L60,88 L58,88 Z"/>
+
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M61,84 L63,84 L63.4,85 L63,85.4 L62.8,84.8 L61.4,84.8 L61.4,85.6 L63,85.6 L63,87 L61.4,87 L61.4,87.4 L63,87.4 L63,88 L61,88 Z"/>
+
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M64,84 L66,84 L66.4,85 L66,85.4 L65.8,84.8 L64.4,84.8 L64,86 L64.4,87 L64,88 L66,88 L66,87.4 L64.4,87.4 L64.4,86.6 L66,86.6 L66,84 Z"/>
+
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M67,84 L69,84 L69.4,85 L69,85.4 L68.8,84.8 L67.4,84.8 L67.4,85.6 L69,85.6 L69,87 L67.4,87 L67.4,87.4 L69,87.4 L69,88 L67,88 Z"/>
+
+    <path
+        android:fillColor="#cfd6e0"
+        android:pathData="M70,84 L72,84 L72.4,85 L72,85.4 L71.8,84.8 L70.4,84.8 L70.4,85.6 L72,85.6 L72,87 L70.4,87 L70.4,87.4 L72,87.4 L72,88 L70,88 Z"/>
+
+</vector>
