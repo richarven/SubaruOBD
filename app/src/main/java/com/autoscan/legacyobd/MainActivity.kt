@@ -1,14 +1,9 @@
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
-import android.content.ComponentName
-import android.content.Intent
-import android.content.ServiceConnection
 import android.os.Bundle
-import android.os.IBinder
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import com.autoscan.legacyobd.R
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -29,30 +24,9 @@ class MainActivity : AppCompatActivity() {
     // 仪表板视图
     private var dashboardView: android.view.View? = null
 
-    // 前台服务绑定
-    private var obdService: ObdForegroundService? = null
-    private var isBound = false
-
-    private val serviceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            val binder = service as ObdForegroundService.LocalBinder
-            obdService = binder.getService()
-            isBound = true
-        }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
-            isBound = false
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-
-        // 启动并绑定前台服务
-        val serviceIntent = Intent(this, ObdForegroundService::class.java)
-        startService(serviceIntent)
-        bindService(serviceIntent, serviceConnection, BIND_AUTO_CREATE)
 
         // 默认加载仪表板页面
         loadDashboard()
@@ -296,10 +270,6 @@ class MainActivity : AppCompatActivity() {
             bluetoothSocket?.close()
         } catch (e: IOException) {
             e.printStackTrace()
-        }
-        if (isBound) {
-            unbindService(serviceConnection)
-            isBound = false
         }
     }
 }
