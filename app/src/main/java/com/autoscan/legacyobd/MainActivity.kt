@@ -1,7 +1,14 @@
+package com.autoscan.legacyobd
+
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
+import android.graphics.Color
 import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import java.io.IOException
@@ -11,95 +18,147 @@ import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
 
-    // 蓝牙核心变量
     private var bluetoothSocket: BluetoothSocket? = null
     private var inputStream: InputStream? = null
     private var outputStream: OutputStream? = null
     private var isPolling = false
     private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
-    // 实时数据缓存
     private val dataMap = mutableMapOf<String, Float>()
 
-    // 仪表板视图
-    private var dashboardView: android.view.View? = null
+    // 12个数据显示控件
+    private lateinit var tvRpm: TextView
+    private lateinit var tvBoost: TextView
+    private lateinit var tvAfr: TextView
+    private lateinit var tvEct: TextView
+    private lateinit var tvIat: TextView
+    private lateinit var tvLoad: TextView
+    private lateinit var tvThrottle: TextView
+    private lateinit var tvStft: TextView
+    private lateinit var tvMap: TextView
+    private lateinit var tvSpeed: TextView
+    private lateinit var tvMaf: TextView
+    private lateinit var tvLtft: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-
-        // 默认加载仪表板页面
-        loadDashboard()
-
-        // 侧边菜单点击事件
-        findViewById<TextView>(R.id.btn_dashboard).setOnClickListener { loadDashboard() }
-        findViewById<TextView>(R.id.btn_realtime).setOnClickListener { loadRealtime() }
-        findViewById<TextView>(R.id.btn_boost_wave).setOnClickListener { loadBoostWave() }
-        findViewById<TextView>(R.id.btn_fault).setOnClickListener { loadFault() }
-        findViewById<TextView>(R.id.btn_scan).setOnClickListener { startFullScan() }
-
-        // 初始化蓝牙连接
+        // 纯代码创建整个界面
+        setContentView(buildDashboard())
+        // 启动蓝牙连接
         initBluetooth()
     }
 
-    // ---------- 页面加载 ----------
-    private fun loadDashboard() {
-        val container = findViewById<android.view.ViewGroup>(R.id.content_container)
-        container.removeAllViews()
-        dashboardView = layoutInflater.inflate(R.layout.view_dashboard, container, false)
-        container.addView(dashboardView)
+    // 构建12项仪表板界面
+    private fun buildDashboard(): FrameLayout {
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#121212"))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val mainLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(4.dp(), 4.dp(), 4.dp(), 4.dp())
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        // 第1行：核心大参数
+        val row1 = buildRow()
+        tvRpm = buildItem("0\nrpm", "#ffffff", 22)
+        tvBoost = buildItem("0.0\nbar", "#FF9800", 22)
+        tvAfr = buildItem("0.0\n空燃比", "#ffffff", 22)
+        tvEct = buildItem("0\n℃水温", "#4CAF50", 22)
+        row1.addView(tvRpm, buildItemParam())
+        row1.addView(tvBoost, buildItemParam())
+        row1.addView(tvAfr, buildItemParam())
+        row1.addView(tvEct, buildItemParam())
+
+        // 第2行
+        val row2 = buildRow()
+        tvIat = buildItem("0\n℃进气", "#ffffff", 18)
+        tvLoad = buildItem("0\n%负荷", "#ffffff", 18)
+        tvThrottle = buildItem("0\n%节气门", "#ffffff", 18)
+        tvStft = buildItem("0.0\n%短修", "#ffffff", 18)
+        row2.addView(tvIat, buildItemParam())
+        row2.addView(tvLoad, buildItemParam())
+        row2.addView(tvThrottle, buildItemParam())
+        row2.addView(tvStft, buildItemParam())
+
+        // 第3行
+        val row3 = buildRow()
+        tvMap = buildItem("0\nkPa歧管", "#ffffff", 18)
+        tvSpeed = buildItem("0\nkm/h", "#ffffff", 18)
+        tvMaf = buildItem("0.0\ng/s进气", "#ffffff", 18)
+        tvLtft = buildItem("0.0\n%长修", "#ffffff", 18)
+        row3.addView(tvMap, buildItemParam())
+        row3.addView(tvSpeed, buildItemParam())
+        row3.addView(tvMaf, buildItemParam())
+        row3.addView(tvLtft, buildItemParam())
+
+        mainLayout.addView(row1, buildRowParam())
+        mainLayout.addView(row2, buildRowParam())
+        mainLayout.addView(row3, buildRowParam())
+
+        root.addView(mainLayout)
+        return root
     }
 
-    private fun loadRealtime() {
-        val container = findViewById<android.view.ViewGroup>(R.id.content_container)
-        container.removeAllViews()
-        val view = layoutInflater.inflate(R.layout.view_realtime, container, false)
-        container.addView(view)
+    // 辅助方法：构建行
+    private fun buildRow(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 4f
+        }
     }
 
-    private fun loadBoostWave() {
-        val container = findViewById<android.view.ViewGroup>(R.id.content_container)
-        container.removeAllViews()
-        val view = layoutInflater.inflate(R.layout.view_boost_wave, container, false)
-        container.addView(view)
+    // 辅助方法：构建行参数
+    private fun buildRowParam(): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ).apply {
+            topMargin = 3.dp()
+        }
     }
 
-    private fun loadFault() {
-        val container = findViewById<android.view.ViewGroup>(R.id.content_container)
-        container.removeAllViews()
-        val view = layoutInflater.inflate(R.layout.view_fault, container, false)
-        container.addView(view)
+    // 辅助方法：构建条目参数
+    private fun buildItemParam(): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(
+            0,
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            1f
+        ).apply {
+            marginEnd = 3.dp()
+        }
     }
 
-    // ---------- 一键故障检测 ----------
-    private fun startFullScan() {
-        Thread {
-            try {
-                sendCommand("03")
-                val resp = readResponse()
-                runOnUiThread {
-                    val resultView = findViewById<TextView>(R.id.tv_fault_result)
-                    resultView?.text = if (resp.contains("NO DATA") || resp.isBlank()) {
-                        "系统正常，无故障码"
-                    } else {
-                        "故障码：$resp"
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    val resultView = findViewById<TextView>(R.id.tv_fault_result)
-                    resultView?.text = "检测失败：${e.message}"
-                }
-            }
-        }.start()
+    // 辅助方法：构建文本条目
+    private fun buildItem(text: String, color: String, sizeSp: Int): TextView {
+        return TextView(this).apply {
+            this.text = text
+            setTextColor(Color.parseColor(color))
+            textSize = sizeSp.toFloat()
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#1e1e1e"))
+        }
     }
 
-    // ---------- 蓝牙与ELM初始化 ----------
+    // dp转像素
+    private fun Int.dp(): Int {
+        val density = resources.displayMetrics.density
+        return (this * density).toInt()
+    }
+
     private fun initBluetooth() {
         val adapter = BluetoothAdapter.getDefaultAdapter()
         if (adapter == null || !adapter.isEnabled) return
 
-        // 自动匹配已配对的ELM设备
         val device: BluetoothDevice? = adapter.bondedDevices.firstOrNull {
             it.name.contains("ELM", true) || it.name.contains("OBD", true)
         }
@@ -112,7 +171,6 @@ class MainActivity : AppCompatActivity() {
                 inputStream = bluetoothSocket?.inputStream
                 outputStream = bluetoothSocket?.outputStream
 
-                // ELM初始化序列
                 sendCommand("ATZ")
                 Thread.sleep(500)
                 sendCommand("ATE0")
@@ -126,29 +184,17 @@ class MainActivity : AppCompatActivity() {
 
                 isPolling = true
                 startPolling()
-
             } catch (e: IOException) {
                 e.printStackTrace()
             }
         }.start()
     }
 
-    // ---------- 数据轮询核心 ----------
     private fun startPolling() {
-        // 12项参数OBD指令，按优先级排序
         val cmds = listOf(
-            "010C", // 转速
-            "010B", // 进气歧管压力
-            "0105", // 水温
-            "010F", // 进气温度
-            "0104", // 发动机负荷
-            "0111", // 节气门开度
-            "0106", // 短期燃油修正
-            "0107", // 长期燃油修正
-            "010D", // 车速
-            "0110", // 进气流量MAF
-            "0133", // 大气压力（计算涡轮压力用）
-            "0134"  // 空燃比
+            "010C", "010B", "0105", "010F",
+            "0104", "0111", "0106", "0107",
+            "010D", "0110", "0133", "0134"
         )
 
         Thread {
@@ -158,23 +204,17 @@ class MainActivity : AppCompatActivity() {
                         if (!isPolling) break
                         sendCommand(cmd)
                         val resp = readResponse()
-                        val value = parseResponse(cmd, resp)
-                        dataMap[cmd] = value
+                        dataMap[cmd] = parseResponse(cmd, resp)
                     }
-
-                    // 主线程更新UI
                     runOnUiThread { updateDashboard() }
-                    Thread.sleep(200) // 刷新间隔
-
+                    Thread.sleep(200)
                 } catch (e: Exception) {
-                    // 轮询异常不崩溃，1秒后重试
                     Thread.sleep(1000)
                 }
             }
         }.start()
     }
 
-    // ---------- 指令收发 ----------
     private fun sendCommand(cmd: String) {
         try {
             outputStream?.write((cmd + "\r").toByteArray())
@@ -195,12 +235,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- 数据解析（带异常保护） ----------
     private fun parseResponse(cmd: String, response: String): Float {
         return try {
             val bytes = response.trim().split(" ").map { it.toIntOrNull(16) ?: 0 }
             if (bytes.size < 3) return 0f
-
             val a = bytes[2]
             val b = if (bytes.size > 3) bytes[3] else 0
 
@@ -212,10 +250,7 @@ class MainActivity : AppCompatActivity() {
                 "010D" -> a.toFloat()
                 "010B", "0133" -> a.toFloat()
                 "0110" -> (a * 256 + b) / 100f
-                "0134" -> {
-                    val ratio = (a * 256 + b) / 32768f
-                    ratio * 14.7f
-                }
+                "0134" -> (a * 256 + b) / 32768f * 14.7f
                 else -> 0f
             }
         } catch (e: Exception) {
@@ -223,53 +258,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- 仪表板UI更新（带异常保护） ----------
     private fun updateDashboard() {
-        dashboardView?.let { view ->
-            try {
-                val rpm = dataMap["010C"] ?: 0f
-                val map = dataMap["010B"] ?: 0f
-                val atm = dataMap["0133"] ?: 101.3f
-                val boost = (map - atm) / 100f // 计算涡轮压力 bar
+        try {
+            val rpm = dataMap["010C"] ?: 0f
+            val map = dataMap["010B"] ?: 0f
+            val atm = dataMap["0133"] ?: 101.3f
+            val boost = (map - atm) / 100f
 
-                view.findViewById<TextView>(R.id.tv_rpm).text =
-                    "${String.format("%.0f", rpm)}\nrpm"
-                view.findViewById<TextView>(R.id.tv_boost).text =
-                    "${String.format("%.1f", boost)}\nbar"
-                view.findViewById<TextView>(R.id.tv_afr).text =
-                    "${String.format("%.1f", dataMap["0134"] ?: 14.7f)}\n空燃比"
-                view.findViewById<TextView>(R.id.tv_ect).text =
-                    "${String.format("%.0f", dataMap["0105"] ?: 0f)}\n℃水温"
-                view.findViewById<TextView>(R.id.tv_iat).text =
-                    "${String.format("%.0f", dataMap["010F"] ?: 0f)}\n℃进气"
-                view.findViewById<TextView>(R.id.tv_load).text =
-                    "${String.format("%.0f", dataMap["0104"] ?: 0f)}\n%负荷"
-                view.findViewById<TextView>(R.id.tv_throttle).text =
-                    "${String.format("%.0f", dataMap["0111"] ?: 0f)}\n%节气门"
-                view.findViewById<TextView>(R.id.tv_stft).text =
-                    "${String.format("%.1f", dataMap["0106"] ?: 0f)}\n%短修"
-                view.findViewById<TextView>(R.id.tv_map).text =
-                    "${String.format("%.0f", map)}\nkPa歧管"
-                view.findViewById<TextView>(R.id.tv_speed).text =
-                    "${String.format("%.0f", dataMap["010D"] ?: 0f)}\nkm/h"
-                view.findViewById<TextView>(R.id.tv_maf).text =
-                    "${String.format("%.1f", dataMap["0110"] ?: 0f)}\ng/s进气"
-                view.findViewById<TextView>(R.id.tv_ltft).text =
-                    "${String.format("%.1f", dataMap["0107"] ?: 0f)}\n%长修"
-            } catch (e: Exception) {
-                // 忽略UI更新异常，主流程不崩溃
-            }
-        }
+            tvRpm.text = "${String.format("%.0f", rpm)}\nrpm"
+            tvBoost.text = "${String.format("%.1f", boost)}\nbar"
+            tvAfr.text = "${String.format("%.1f", dataMap["0134"] ?: 14.7f)}\n空燃比"
+            tvEct.text = "${String.format("%.0f", dataMap["0105"] ?: 0f)}\n℃水温"
+            tvIat.text = "${String.format("%.0f", dataMap["010F"] ?: 0f)}\n℃进气"
+            tvLoad.text = "${String.format("%.0f", dataMap["0104"] ?: 0f)}\n%负荷"
+            tvThrottle.text = "${String.format("%.0f", dataMap["0111"] ?: 0f)}\n%节气门"
+            tvStft.text = "${String.format("%.1f", dataMap["0106"] ?: 0f)}\n%短修"
+            tvMap.text = "${String.format("%.0f", map)}\nkPa歧管"
+            tvSpeed.text = "${String.format("%.0f", dataMap["010D"] ?: 0f)}\nkm/h"
+            tvMaf.text = "${String.format("%.1f", dataMap["0110"] ?: 0f)}\ng/s进气"
+            tvLtft.text = "${String.format("%.1f", dataMap["0107"] ?: 0f)}\n%长修"
+        } catch (e: Exception) { }
     }
 
-    // ---------- 生命周期销毁 ----------
     override fun onDestroy() {
         super.onDestroy()
         isPolling = false
-        try {
-            bluetoothSocket?.close()
-        } catch (e: IOException) {
-            e.printStackTrace()
-        }
+        try { bluetoothSocket?.close() } catch (e: IOException) { }
     }
 }
