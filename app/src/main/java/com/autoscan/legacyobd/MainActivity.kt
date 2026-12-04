@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothSocket
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -25,8 +26,8 @@ class MainActivity : AppCompatActivity() {
     private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
     private val dataMap = mutableMapOf<String, Float>()
+    private lateinit var contentContainer: FrameLayout
 
-    // 12个数据显示控件
     private lateinit var tvRpm: TextView
     private lateinit var tvBoost: TextView
     private lateinit var tvAfr: TextView
@@ -40,24 +41,215 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvMaf: TextView
     private lateinit var tvLtft: TextView
 
+    private lateinit var tvFaultResult: TextView
+    private lateinit var tvElmStatus: TextView
+    private lateinit var tvEcuStatus: TextView
+    private lateinit var tvBattery: TextView
+    private lateinit var tvConnect: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // 纯代码创建整个界面
-        setContentView(buildDashboard())
-        // 启动蓝牙连接
+        setContentView(buildMainUI())
+        showDashboard()
         initBluetooth()
     }
 
-    // 构建12项仪表板界面
-    private fun buildDashboard(): FrameLayout {
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#121212"))
+    private fun buildMainUI(): LinearLayout {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#000000"))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
 
+        val titleBar = buildTitleBar()
+        val middleLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        val sideMenu = buildSideMenu()
+        contentContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#121212"))
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                1f
+            )
+        }
+
+        val bottomBar = buildBottomBar()
+
+        middleLayout.addView(sideMenu)
+        middleLayout.addView(contentContainer)
+        root.addView(titleBar)
+        root.addView(middleLayout)
+        root.addView(bottomBar)
+        return root
+    }
+
+    private fun buildTitleBar(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#1976D2"))
+            setPadding(12.dp(), 0, 12.dp(), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                48.dp()
+            )
+
+            addView(TextView(this@MainActivity).apply {
+                text = "Subaru OBD 力狮2.5GT"
+                setTextColor(Color.WHITE)
+                textSize = 16f
+            })
+        }
+    }
+
+    private fun buildSideMenu(): LinearLayout {
+        val menuLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#1e1e1e"))
+            layoutParams = LinearLayout.LayoutParams(
+                120.dp(),
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val menuItems = listOf(
+            "仪表板" to { showDashboard() },
+            "实时数据" to { showRealtime() },
+            "涡轮波形" to { showBoostWave() },
+            "故障诊断" to { showFault() },
+            "一键检测" to { startFullScan() }
+        )
+
+        menuItems.forEach { (text, action) ->
+            val btn = TextView(this).apply {
+                this.text = text
+                gravity = Gravity.CENTER
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#7B1FA2"))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    48.dp()
+                ).apply {
+                    bottomMargin = 2.dp()
+                }
+                setOnClickListener { action() }
+            }
+            menuLayout.addView(btn)
+        }
+
+        return menuLayout
+    }
+
+    private fun buildBottomBar(): LinearLayout {
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#1e1e1e"))
+            setPadding(8.dp(), 4.dp(), 8.dp(), 4.dp())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                40.dp()
+            )
+        }
+
+        tvElmStatus = TextView(this).apply {
+            text = "ELM：未连接"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        tvEcuStatus = TextView(this).apply {
+            text = "ECU：未连接"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        tvBattery = TextView(this).apply {
+            text = "电瓶：-- V"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        tvConnect = TextView(this).apply {
+            text = "连接"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#7B1FA2"))
+            layoutParams = LinearLayout.LayoutParams(72.dp(), 32.dp())
+            setOnClickListener { reconnectBluetooth() }
+        }
+
+        bottomBar.addView(tvElmStatus)
+        bottomBar.addView(tvEcuStatus)
+        bottomBar.addView(tvBattery)
+        bottomBar.addView(tvConnect)
+        return bottomBar
+    }
+
+    private fun showDashboard() {
+        contentContainer.removeAllViews()
+        contentContainer.addView(buildDashboardPage())
+    }
+
+    private fun showRealtime() {
+        contentContainer.removeAllViews()
+        contentContainer.addView(buildPlaceholderPage("实时数据页面"))
+    }
+
+    private fun showBoostWave() {
+        contentContainer.removeAllViews()
+        contentContainer.addView(buildPlaceholderPage("涡轮波形页面"))
+    }
+
+    private fun showFault() {
+        contentContainer.removeAllViews()
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(20.dp(), 20.dp(), 20.dp(), 20.dp())
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        tvFaultResult = TextView(this).apply {
+            text = "等待检测..."
+            setTextColor(Color.WHITE)
+            textSize = 18f
+        }
+        page.addView(tvFaultResult)
+        contentContainer.addView(page)
+    }
+
+    private fun buildPlaceholderPage(text: String): View {
+        return LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            addView(TextView(this@MainActivity).apply {
+                this.text = text
+                setTextColor(Color.WHITE)
+                textSize = 20f
+            })
+        }
+    }
+
+    private fun buildDashboardPage(): View {
         val mainLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(4.dp(), 4.dp(), 4.dp(), 4.dp())
@@ -67,7 +259,6 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // 第1行：核心大参数
         val row1 = buildRow()
         tvRpm = buildItem("0\nrpm", "#ffffff", 22)
         tvBoost = buildItem("0.0\nbar", "#FF9800", 22)
@@ -78,7 +269,6 @@ class MainActivity : AppCompatActivity() {
         row1.addView(tvAfr, buildItemParam())
         row1.addView(tvEct, buildItemParam())
 
-        // 第2行
         val row2 = buildRow()
         tvIat = buildItem("0\n℃进气", "#ffffff", 18)
         tvLoad = buildItem("0\n%负荷", "#ffffff", 18)
@@ -89,7 +279,6 @@ class MainActivity : AppCompatActivity() {
         row2.addView(tvThrottle, buildItemParam())
         row2.addView(tvStft, buildItemParam())
 
-        // 第3行
         val row3 = buildRow()
         tvMap = buildItem("0\nkPa歧管", "#ffffff", 18)
         tvSpeed = buildItem("0\nkm/h", "#ffffff", 18)
@@ -103,12 +292,9 @@ class MainActivity : AppCompatActivity() {
         mainLayout.addView(row1, buildRowParam())
         mainLayout.addView(row2, buildRowParam())
         mainLayout.addView(row3, buildRowParam())
-
-        root.addView(mainLayout)
-        return root
+        return mainLayout
     }
 
-    // 辅助方法：构建行
     private fun buildRow(): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -116,7 +302,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // 辅助方法：构建行参数
     private fun buildRowParam(): LinearLayout.LayoutParams {
         return LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -127,7 +312,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // 辅助方法：构建条目参数
     private fun buildItemParam(): LinearLayout.LayoutParams {
         return LinearLayout.LayoutParams(
             0,
@@ -138,7 +322,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // 辅助方法：构建文本条目
     private fun buildItem(text: String, color: String, sizeSp: Int): TextView {
         return TextView(this).apply {
             this.text = text
@@ -149,7 +332,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // dp转像素
     private fun Int.dp(): Int {
         val density = resources.displayMetrics.density
         return (this * density).toInt()
@@ -157,12 +339,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun initBluetooth() {
         val adapter = BluetoothAdapter.getDefaultAdapter()
-        if (adapter == null || !adapter.isEnabled) return
+        if (adapter == null || !adapter.isEnabled) {
+            tvElmStatus.text = "ELM：蓝牙未开启"
+            return
+        }
 
         val device: BluetoothDevice? = adapter.bondedDevices.firstOrNull {
             it.name.contains("ELM", true) || it.name.contains("OBD", true)
         }
-        if (device == null) return
+
+        if (device == null) {
+            tvElmStatus.text = "ELM：未找到设备"
+            return
+        }
 
         Thread {
             try {
@@ -183,11 +372,25 @@ class MainActivity : AppCompatActivity() {
                 Thread.sleep(200)
 
                 isPolling = true
+                runOnUiThread {
+                    tvElmStatus.text = "ELM：已连接"
+                    tvEcuStatus.text = "ECU：已连接"
+                }
                 startPolling()
             } catch (e: IOException) {
                 e.printStackTrace()
+                runOnUiThread {
+                    tvElmStatus.text = "ELM：连接失败"
+                    tvEcuStatus.text = "ECU：未连接"
+                }
             }
         }.start()
+    }
+
+    private fun reconnectBluetooth() {
+        isPolling = false
+        try { bluetoothSocket?.close() } catch (e: IOException) { }
+        initBluetooth()
     }
 
     private fun startPolling() {
@@ -278,6 +481,27 @@ class MainActivity : AppCompatActivity() {
             tvMaf.text = "${String.format("%.1f", dataMap["0110"] ?: 0f)}\ng/s进气"
             tvLtft.text = "${String.format("%.1f", dataMap["0107"] ?: 0f)}\n%长修"
         } catch (e: Exception) { }
+    }
+
+    private fun startFullScan() {
+        showFault()
+        Thread {
+            try {
+                sendCommand("03")
+                val resp = readResponse()
+                runOnUiThread {
+                    tvFaultResult.text = if (resp.contains("NO DATA") || resp.isBlank()) {
+                        "系统正常，无故障码"
+                    } else {
+                        "故障码：$resp"
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    tvFaultResult.text = "检测失败：${e.message}"
+                }
+            }
+        }.start()
     }
 
     override fun onDestroy() {
