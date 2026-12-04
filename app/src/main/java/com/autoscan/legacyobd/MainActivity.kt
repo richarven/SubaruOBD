@@ -1,458 +1,305 @@
-package com.autoscan.legacyobd
-
-import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothSocket
+import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
+import android.content.ServiceConnection
 import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.widget.Button
+import android.os.IBinder
 import android.widget.TextView
-import android.widget.FrameLayout
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
-import com.github.mikephil.charting.charts.LineChart
-import com.github.mikephil.charting.data.Entry
-import com.github.mikephil.charting.data.LineData
-import com.github.mikephil.charting.data.LineDataSet
+import com.autoscan.legacyobd.R
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.UUID
 
-class MainActivity : AppCompatActivity(), BluetoothObdManager.ObdDataListener {
+class MainActivity : AppCompatActivity() {
 
-    private lateinit var tvElmStatus: TextView
-    private lateinit var tvEcuStatus: TextView
-    private lateinit var tvBattery: TextView
-    private lateinit var btnConnect: Button
-    private lateinit var contentContainer: FrameLayout
+    // 蓝牙核心变量
+    private var bluetoothSocket: BluetoothSocket? = null
+    private var inputStream: InputStream? = null
+    private var outputStream: OutputStream? = null
+    private var isPolling = false
+    private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
-    private var btManager: BluetoothObdManager? = null
-    private val parser = ObdPidParser()
-    private val dtcManager = DtcManager()
-    private val oneKeyTester = OneKeyTester()
-    private lateinit var logHelper: LogHelper
+    // 实时数据缓存
+    private val dataMap = mutableMapOf<String, Float>()
 
-    private val o2Entries = mutableListOf<Entry>()
-    private val boostEntries = mutableListOf<Entry>()
-    private var xIndex = 0f
-    private val REQUEST_PERM_CODE = 1001
+    // 仪表板视图
+    private var dashboardView: android.view.View? = null
 
-    private var dashboardView: View? = null
-    private var chartView: View? = null
-    private var boostChartView: View? = null
-    private var realtimeView: View? = null
-    private var dtcView: View? = null
-    private var onekeyView: View? = null
+    // 前台服务绑定
+    private var obdService: ObdForegroundService? = null
+    private var isBound = false
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val binder = service as ObdForegroundService.LocalBinder
+            obdService = binder.getService()
+            isBound = true
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            isBound = false
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        logHelper = LogHelper(this)
-        initView()
-        switchToDashboard()
+
+        // 启动并绑定前台服务
+        val serviceIntent = Intent(this, ObdForegroundService::class.java)
+        startService(serviceIntent)
+        bindService(serviceIntent, serviceConnection, BIND_AUTO_CREATE)
+
+        // 默认加载仪表板页面
+        loadDashboard()
+
+        // 侧边菜单点击事件
+        findViewById<TextView>(R.id.btn_dashboard).setOnClickListener { loadDashboard() }
+        findViewById<TextView>(R.id.btn_realtime).setOnClickListener { loadRealtime() }
+        findViewById<TextView>(R.id.btn_boost_wave).setOnClickListener { loadBoostWave() }
+        findViewById<TextView>(R.id.btn_fault).setOnClickListener { loadFault() }
+        findViewById<TextView>(R.id.btn_scan).setOnClickListener { startFullScan() }
+
+        // 初始化蓝牙连接
+        initBluetooth()
     }
 
-    private fun initView() {
-        tvElmStatus = findViewById(R.id.tv_elm_status)
-        tvEcuStatus = findViewById(R.id.tv_ecu_status)
-        tvBattery = findViewById(R.id.tv_battery)
-        btnConnect = findViewById(R.id.btn_connect)
-        contentContainer = findViewById(R.id.content_container)
-
-        btnConnect.setOnClickListener { checkPermissionAndScan() }
-
-        findViewById<Button>(R.id.btn_dashboard).setOnClickListener { switchToDashboard() }
-        findViewById<Button>(R.id.btn_realtime).setOnClickListener { switchToRealtime() }
-        findViewById<Button>(R.id.btn_boost_chart).setOnClickListener { switchToBoostChart() }
-        findViewById<Button>(R.id.btn_chart).setOnClickListener { switchToChart() }
-        findViewById<Button>(R.id.btn_dtc).setOnClickListener { switchToDtc() }
-        findViewById<Button>(R.id.btn_onekey).setOnClickListener { switchToOnekey() }
-        findViewById<Button>(R.id.btn_guide).setOnClickListener { showGuide() }
-        findViewById<Button>(R.id.btn_log).setOnClickListener { showLog() }
+    // ---------- 页面加载 ----------
+    private fun loadDashboard() {
+        val container = findViewById<android.view.ViewGroup>(R.id.content_container)
+        container.removeAllViews()
+        dashboardView = layoutInflater.inflate(R.layout.view_dashboard, container, false)
+        container.addView(dashboardView)
     }
 
-    private fun switchToDashboard() {
-        if (dashboardView == null) {
-            dashboardView = LayoutInflater.from(this).inflate(R.layout.view_dashboard, null)
-        }
-        contentContainer.removeAllViews()
-        contentContainer.addView(dashboardView)
+    private fun loadRealtime() {
+        val container = findViewById<android.view.ViewGroup>(R.id.content_container)
+        container.removeAllViews()
+        val view = layoutInflater.inflate(R.layout.view_realtime, container, false)
+        container.addView(view)
     }
 
-    private fun switchToRealtime() {
-        if (realtimeView == null) {
-            realtimeView = LayoutInflater.from(this).inflate(R.layout.view_realtime, null)
-        }
-        contentContainer.removeAllViews()
-        contentContainer.addView(realtimeView)
+    private fun loadBoostWave() {
+        val container = findViewById<android.view.ViewGroup>(R.id.content_container)
+        container.removeAllViews()
+        val view = layoutInflater.inflate(R.layout.view_boost_wave, container, false)
+        container.addView(view)
     }
 
-    private fun switchToChart() {
-        if (chartView == null) {
-            chartView = LayoutInflater.from(this).inflate(R.layout.view_chart, null)
-            initChart(chartView!!.findViewById(R.id.chart), "前氧电压(V)", 0f, 1f)
-        }
-        contentContainer.removeAllViews()
-        contentContainer.addView(chartView)
+    private fun loadFault() {
+        val container = findViewById<android.view.ViewGroup>(R.id.content_container)
+        container.removeAllViews()
+        val view = layoutInflater.inflate(R.layout.view_fault, container, false)
+        container.addView(view)
     }
 
-    private fun switchToBoostChart() {
-        if (boostChartView == null) {
-            boostChartView = LayoutInflater.from(this).inflate(R.layout.view_boost_chart, null)
-            initChart(boostChartView!!.findViewById(R.id.chart_boost), "涡轮压力(bar)", -1f, 1.2f)
-        }
-        contentContainer.removeAllViews()
-        contentContainer.addView(boostChartView)
-    }
-
-    private fun switchToDtc() {
-        if (dtcView == null) {
-            dtcView = LayoutInflater.from(this).inflate(R.layout.view_dtc, null)
-            dtcView!!.findViewById<Button>(R.id.btn_read_dtc).setOnClickListener {
-                btManager?.sendCommand(dtcManager.readCmd)
-            }
-            dtcView!!.findViewById<Button>(R.id.btn_clear_dtc).setOnClickListener {
-                showClearConfirm()
-            }
-        }
-        contentContainer.removeAllViews()
-        contentContainer.addView(dtcView)
-    }
-
-    private fun switchToOnekey() {
-        if (onekeyView == null) {
-            onekeyView = LayoutInflater.from(this).inflate(R.layout.view_onekey, null)
-            onekeyView!!.findViewById<Button>(R.id.btn_test_battery).setOnClickListener {
-                runOneKeyTest("battery")
-            }
-            onekeyView!!.findViewById<Button>(R.id.btn_test_throttle).setOnClickListener {
-                runOneKeyTest("throttle")
-            }
-            onekeyView!!.findViewById<Button>(R.id.btn_test_emission).setOnClickListener {
-                runOneKeyTest("emission")
-            }
-        }
-        contentContainer.removeAllViews()
-        contentContainer.addView(onekeyView)
-    }
-
-    private fun initChart(chart: LineChart, label: String, min: Float, max: Float) {
-        chart.setTouchEnabled(false)
-        chart.description.isEnabled = false
-        chart.setNoDataText("等待数据")
-        chart.setNoDataTextColor(android.graphics.Color.GRAY)
-        chart.axisLeft.axisMaximum = max
-        chart.axisLeft.axisMinimum = min
-        chart.axisRight.isEnabled = false
-        chart.xAxis.isEnabled = false
-        chart.legend.isEnabled = false
-        chart.setBackgroundColor(android.graphics.Color.parseColor("#222222"))
-    }
-
-    private fun checkPermissionAndScan() {
-        val permissions = mutableListOf<String>()
-        
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) 
-                != PackageManager.PERMISSION_GRANTED) {
-                permissions.add(Manifest.permission.BLUETOOTH_SCAN)
-            }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) 
-                != PackageManager.PERMISSION_GRANTED) {
-                permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
-            }
-        } else {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) 
-                != PackageManager.PERMISSION_GRANTED) {
-                permissions.add(Manifest.permission.ACCESS_FINE_LOCATION)
-            }
-        }
-
-        if (permissions.isEmpty()) {
-            scanBluetooth()
-        } else {
-            ActivityCompat.requestPermissions(
-                this,
-                permissions.toTypedArray(),
-                REQUEST_PERM_CODE
-            )
-        }
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_PERM_CODE) {
-            val allGranted = grantResults.all { it == PackageManager.PERMISSION_GRANTED }
-            if (allGranted) {
-                scanBluetooth()
-            } else {
-                showTip("蓝牙权限被拒绝，无法扫描设备")
-            }
-        }
-    }
-
-    private fun scanBluetooth() {
-        try {
-            val btAdapter = BluetoothAdapter.getDefaultAdapter()
-            if (btAdapter == null) {
-                showTip("设备不支持蓝牙")
-                return
-            }
-            if (!btAdapter.isEnabled) {
-                startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
-                return
-            }
-            val devices = btAdapter.bondedDevices.toList()
-            if (devices.isEmpty()) {
-                showTip("请先在系统设置里配对ELM327设备")
-                return
-            }
-            val items = devices.map { "${it.name}\n${it.address}" }.toTypedArray()
-            AlertDialog.Builder(this)
-                .setTitle("选择ELM327设备")
-                .setItems(items) { _, which ->
-                    btManager?.close()
-                    btManager = BluetoothObdManager(this)
-                    btManager?.connect(devices[which])
-                }
-                .show()
-        } catch (e: SecurityException) {
-            showTip("蓝牙权限不足：${e.message}")
-            logHelper.append("权限异常：${e.message}")
-        } catch (e: Exception) {
-            showTip("启动蓝牙失败：${e.message}")
-            logHelper.append("蓝牙启动异常：${e.message}")
-        }
-    }
-
-    override fun onConnectSuccess() {
-        runOnUiThread {
-            tvElmStatus.text = "ELM：已连接"
-            tvElmStatus.setTextColor(android.graphics.Color.parseColor("#4CAF50"))
-            tvEcuStatus.text = "ECU：连接中..."
-            btnConnect.text = "断开"
-            logHelper.append("设备连接成功")
-            startPolling()
-        }
-    }
-
-    private fun startPolling() {
-        val cmds = listOf(
-            "010C", "0104", "0105", "010B", "0133",
-            "0111", "0142", "0114", "0115", "0124"
-        )
+    // ---------- 一键故障检测 ----------
+    private fun startFullScan() {
         Thread {
-            while (btManager != null) {
-                try {
-                    cmds.forEach { btManager?.sendCommand(it) }
-                    Thread.sleep(350)
-                } catch (_: InterruptedException) {
-                    break
+            try {
+                sendCommand("03")
+                val resp = readResponse()
+                runOnUiThread {
+                    val resultView = findViewById<TextView>(R.id.tv_fault_result)
+                    resultView?.text = if (resp.contains("NO DATA") || resp.isBlank()) {
+                        "系统正常，无故障码"
+                    } else {
+                        "故障码：$resp"
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    val resultView = findViewById<TextView>(R.id.tv_fault_result)
+                    resultView?.text = "检测失败：${e.message}"
                 }
             }
         }.start()
     }
 
-    override fun onDataReceived(raw: String) {
-        runOnUiThread {
-            // 处理故障码返回
-            if (raw.startsWith("43")) {
-                handleDtcResult(raw)
-                return@runOnUiThread
+    // ---------- 蓝牙与ELM初始化 ----------
+    private fun initBluetooth() {
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        if (adapter == null || !adapter.isEnabled) return
+
+        // 自动匹配已配对的ELM设备
+        val device: BluetoothDevice? = adapter.bondedDevices.firstOrNull {
+            it.name.contains("ELM", true) || it.name.contains("OBD", true)
+        }
+        if (device == null) return
+
+        Thread {
+            try {
+                bluetoothSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                bluetoothSocket?.connect()
+                inputStream = bluetoothSocket?.inputStream
+                outputStream = bluetoothSocket?.outputStream
+
+                // ELM初始化序列
+                sendCommand("ATZ")
+                Thread.sleep(500)
+                sendCommand("ATE0")
+                Thread.sleep(200)
+                sendCommand("ATL0")
+                Thread.sleep(200)
+                sendCommand("ATS0")
+                Thread.sleep(200)
+                sendCommand("ATSP0")
+                Thread.sleep(200)
+
+                isPolling = true
+                startPolling()
+
+            } catch (e: IOException) {
+                e.printStackTrace()
             }
+        }.start()
+    }
 
-            val map = parser.parse(raw)
-            if (map.isEmpty()) return@runOnUiThread
+    // ---------- 数据轮询核心 ----------
+    private fun startPolling() {
+        // 12项参数OBD指令，按优先级排序
+        val cmds = listOf(
+            "010C", // 转速
+            "010B", // 进气歧管压力
+            "0105", // 水温
+            "010F", // 进气温度
+            "0104", // 发动机负荷
+            "0111", // 节气门开度
+            "0106", // 短期燃油修正
+            "0107", // 长期燃油修正
+            "010D", // 车速
+            "0110", // 进气流量MAF
+            "0133", // 大气压力（计算涡轮压力用）
+            "0134"  // 空燃比
+        )
 
-            tvEcuStatus.text = "ECU：已通信"
-            tvEcuStatus.setTextColor(android.graphics.Color.parseColor("#4CAF50"))
-
-            map["BATTERY"]?.let {
-                tvBattery.text = "电瓶：${String.format("%.1f", it)} V"
-            }
-
-            // 更新仪表板
-            dashboardView?.let {
-                it.findViewById<TextView>(R.id.tv_rpm).text = 
-                    "${String.format("%.0f", map["RPM"] ?: 0f)}\nrpm"
-                it.findViewById<TextView>(R.id.tv_boost).text = 
-                    "${String.format("%.1f", map["BOOST"] ?: 0f)}\nbar"
-                it.findViewById<TextView>(R.id.tv_ect).text = 
-                    "${String.format("%.0f", map["ECT"] ?: 0f)}\n℃水温"
-                it.findViewById<TextView>(R.id.tv_afr).text = 
-                    "${String.format("%.1f", map["AFR"] ?: 0f)}\n空燃比"
-                it.findViewById<TextView>(R.id.tv_battery_dash).text = 
-                    "${String.format("%.1f", map["BATTERY"] ?: 0f)}\nV电瓶"
-                it.findViewById<TextView>(R.id.tv_throttle).text = 
-                    "${String.format("%.0f", map["THROTTLE"] ?: 0f)}\n%节气门"
-            }
-
-            // 更新实时数据
-            realtimeView?.let {
-                val sb = StringBuilder()
-                sb.append("=== 斯巴鲁力狮 2.5GT 实时数据 ===\n\n")
-                map.forEach { (k, v) ->
-                    val unit = when (k) {
-                        "RPM" -> " rpm"
-                        "LOAD" -> " %"
-                        "ECT", "IAT" -> " ℃"
-                        "BOOST" -> " bar"
-                        "O2S1", "O2S2" -> " V"
-                        "AFR" -> " :1"
-                        "IGN" -> " °"
-                        "STFT", "LTFT", "THROTTLE" -> " %"
-                        "BATTERY" -> " V"
-                        else -> ""
+        Thread {
+            while (isPolling && bluetoothSocket?.isConnected == true) {
+                try {
+                    for (cmd in cmds) {
+                        if (!isPolling) break
+                        sendCommand(cmd)
+                        val resp = readResponse()
+                        val value = parseResponse(cmd, resp)
+                        dataMap[cmd] = value
                     }
-                    sb.append("$k: ${String.format("%.1f", v)}$unit\n")
-                }
-                it.findViewById<TextView>(R.id.tv_realtime_data).text = sb.toString()
-            }
 
-            // 更新氧传感波形
-            map["O2S1"]?.let { v ->
-                chartView?.findViewById<LineChart>(R.id.chart)?.let { chart ->
-                    o2Entries.add(Entry(xIndex, v))
-                    if (o2Entries.size > 120) o2Entries.removeAt(0)
-                    val set = LineDataSet(o2Entries, "前氧电压")
-                    set.setDrawValues(false)
-                    set.color = android.graphics.Color.parseColor("#FF6200EE")
-                    set.lineWidth = 1.5f
-                    chart.data = LineData(set)
-                    chart.invalidate()
+                    // 主线程更新UI
+                    runOnUiThread { updateDashboard() }
+                    Thread.sleep(200) // 刷新间隔
+
+                } catch (e: Exception) {
+                    // 轮询异常不崩溃，1秒后重试
+                    Thread.sleep(1000)
                 }
             }
+        }.start()
+    }
 
-            // 更新涡轮波形
-            map["BOOST"]?.let { v ->
-                boostChartView?.findViewById<LineChart>(R.id.chart_boost)?.let { chart ->
-                    boostEntries.add(Entry(xIndex, v))
-                    if (boostEntries.size > 120) boostEntries.removeAt(0)
-                    val set = LineDataSet(boostEntries, "涡轮压力")
-                    set.setDrawValues(false)
-                    set.color = android.graphics.Color.parseColor("#FF9800")
-                    set.lineWidth = 1.5f
-                    chart.data = LineData(set)
-                    chart.invalidate()
+    // ---------- 指令收发 ----------
+    private fun sendCommand(cmd: String) {
+        try {
+            outputStream?.write((cmd + "\r").toByteArray())
+            outputStream?.flush()
+        } catch (e: IOException) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun readResponse(): String {
+        return try {
+            val buffer = ByteArray(1024)
+            Thread.sleep(50)
+            val len = inputStream?.read(buffer) ?: 0
+            String(buffer, 0, len).trim()
+        } catch (e: IOException) {
+            ""
+        }
+    }
+
+    // ---------- 数据解析（带异常保护） ----------
+    private fun parseResponse(cmd: String, response: String): Float {
+        return try {
+            val bytes = response.trim().split(" ").map { it.toIntOrNull(16) ?: 0 }
+            if (bytes.size < 3) return 0f
+
+            val a = bytes[2]
+            val b = if (bytes.size > 3) bytes[3] else 0
+
+            when (cmd) {
+                "010C" -> (a * 256 + b) / 4f
+                "0105", "010F" -> (a - 40).toFloat()
+                "0104", "0111" -> a * 100f / 255f
+                "0106", "0107" -> (a - 128) * 100f / 128f
+                "010D" -> a.toFloat()
+                "010B", "0133" -> a.toFloat()
+                "0110" -> (a * 256 + b) / 100f
+                "0134" -> {
+                    val ratio = (a * 256 + b) / 32768f
+                    ratio * 14.7f
                 }
+                else -> 0f
             }
-
-            xIndex += 1f
+        } catch (e: Exception) {
+            0f
         }
     }
 
-    private fun handleDtcResult(raw: String) {
-        val codes = dtcManager.parseDtc(raw)
-        dtcView?.let {
-            val resultTv = it.findViewById<TextView>(R.id.tv_dtc_result)
-            val descTv = it.findViewById<TextView>(R.id.tv_dtc_desc)
-            
-            if (codes.isEmpty()) {
-                resultTv.text = "✅ 未检测到故障码"
-                descTv.text = "系统正常，无故障记录"
-            } else {
-                resultTv.text = codes.joinToString("\n")
-                descTv.text = codes.joinToString("\n\n") { code ->
-                    "【$code】\n${dtcManager.getDescription(code)}"
-                }
+    // ---------- 仪表板UI更新（带异常保护） ----------
+    private fun updateDashboard() {
+        dashboardView?.let { view ->
+            try {
+                val rpm = dataMap["010C"] ?: 0f
+                val map = dataMap["010B"] ?: 0f
+                val atm = dataMap["0133"] ?: 101.3f
+                val boost = (map - atm) / 100f // 计算涡轮压力 bar
+
+                view.findViewById<TextView>(R.id.tv_rpm).text =
+                    "${String.format("%.0f", rpm)}\nrpm"
+                view.findViewById<TextView>(R.id.tv_boost).text =
+                    "${String.format("%.1f", boost)}\nbar"
+                view.findViewById<TextView>(R.id.tv_afr).text =
+                    "${String.format("%.1f", dataMap["0134"] ?: 14.7f)}\n空燃比"
+                view.findViewById<TextView>(R.id.tv_ect).text =
+                    "${String.format("%.0f", dataMap["0105"] ?: 0f)}\n℃水温"
+                view.findViewById<TextView>(R.id.tv_iat).text =
+                    "${String.format("%.0f", dataMap["010F"] ?: 0f)}\n℃进气"
+                view.findViewById<TextView>(R.id.tv_load).text =
+                    "${String.format("%.0f", dataMap["0104"] ?: 0f)}\n%负荷"
+                view.findViewById<TextView>(R.id.tv_throttle).text =
+                    "${String.format("%.0f", dataMap["0111"] ?: 0f)}\n%节气门"
+                view.findViewById<TextView>(R.id.tv_stft).text =
+                    "${String.format("%.1f", dataMap["0106"] ?: 0f)}\n%短修"
+                view.findViewById<TextView>(R.id.tv_map).text =
+                    "${String.format("%.0f", map)}\nkPa歧管"
+                view.findViewById<TextView>(R.id.tv_speed).text =
+                    "${String.format("%.0f", dataMap["010D"] ?: 0f)}\nkm/h"
+                view.findViewById<TextView>(R.id.tv_maf).text =
+                    "${String.format("%.1f", dataMap["0110"] ?: 0f)}\ng/s进气"
+                view.findViewById<TextView>(R.id.tv_ltft).text =
+                    "${String.format("%.1f", dataMap["0107"] ?: 0f)}\n%长修"
+            } catch (e: Exception) {
+                // 忽略UI更新异常，主流程不崩溃
             }
         }
     }
 
-    private fun runOneKeyTest(type: String) {
-        if (btManager == null) {
-            showTip("请先连接ELM设备")
-            return
-        }
-        onekeyView?.let {
-            val resultTv = it.findViewById<TextView>(R.id.tv_onekey_result)
-            resultTv.text = "检测中..."
-            
-            // 基于当前缓存数据做检测，实际使用可触发专项PID读取
-            Thread {
-                Thread.sleep(800)
-                runOnUiThread {
-                    val result = when (type) {
-                        "battery" -> oneKeyTester.testBattery(0f)
-                        "throttle" -> oneKeyTester.testThrottle(0f, 0f)
-                        "emission" -> oneKeyTester.testEmission()
-                        else -> "未知检测项"
-                    }
-                    resultTv.text = result
-                }
-            }.start()
-        }
-    }
-
-    override fun onConnectFail(msg: String) {
-        runOnUiThread {
-            tvElmStatus.text = "ELM：失败"
-            tvEcuStatus.text = "ECU：未连接"
-            btnConnect.text = "连接"
-            logHelper.append("连接失败：$msg")
-            showTip("连接失败：$msg")
-        }
-    }
-
-    override fun onDisconnect() {
-        runOnUiThread {
-            tvElmStatus.text = "ELM：已断开"
-            tvElmStatus.setTextColor(android.graphics.Color.parseColor("#FF5252"))
-            tvEcuStatus.text = "ECU：已断开"
-            tvEcuStatus.setTextColor(android.graphics.Color.parseColor("#FF5252"))
-            btnConnect.text = "连接"
-            logHelper.append("设备断开连接")
-        }
-    }
-
-    private fun showClearConfirm() {
-        AlertDialog.Builder(this)
-            .setTitle("确认清除故障码")
-            .setMessage("清除后故障灯熄灭，再次出现需检修")
-            .setPositiveButton("确认清除") { _, _ ->
-                btManager?.sendCommand(dtcManager.clearCmd)
-                showTip("已发送清除指令")
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun showGuide() {
-        AlertDialog.Builder(this)
-            .setTitle("斯巴鲁标定参考")
-            .setMessage(parser.getO2Guide())
-            .setPositiveButton("关闭", null)
-            .show()
-    }
-
-    private fun showLog() {
-        AlertDialog.Builder(this)
-            .setTitle("运行日志")
-            .setMessage(logHelper.readAll())
-            .setPositiveButton("关闭", null)
-            .setNeutralButton("清空") { _, _ ->
-                logHelper.clear()
-                showTip("日志已清空")
-            }
-            .show()
-    }
-
-    private fun showTip(msg: String) {
-        AlertDialog.Builder(this)
-            .setMessage(msg)
-            .setPositiveButton("确定", null)
-            .show()
-    }
-
+    // ---------- 生命周期销毁 ----------
     override fun onDestroy() {
         super.onDestroy()
-        btManager?.close()
+        isPolling = false
+        try {
+            bluetoothSocket?.close()
+        } catch (e: IOException) {
+            e.printStackTrace()
+        }
+        if (isBound) {
+            unbindService(serviceConnection)
+            isBound = false
+        }
     }
 }
