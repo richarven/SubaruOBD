@@ -1,8 +1,10 @@
 package com.autoscan.legacyobd
 
+import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -11,7 +13,10 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -47,11 +52,65 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvBattery: TextView
     private lateinit var tvConnect: TextView
 
+    private val REQUEST_BLUETOOTH_PERM = 1001
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 全局异常兜底，避免极端情况闪退
+        Thread.setDefaultUncaughtExceptionHandler { _, _ -> }
+
         setContentView(buildMainUI())
         showDashboard()
-        initBluetooth()
+
+        // 先检查权限，有权限才初始化蓝牙
+        if (checkBluetoothPermissions()) {
+            initBluetooth()
+        } else {
+            requestBluetoothPermissions()
+        }
+    }
+
+    // ---------- 权限检查与申请 ----------
+    private fun checkBluetoothPermissions(): Boolean {
+        val permissions = mutableListOf<String>()
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            permissions.add(Manifest.permission.BLUETOOTH_SCAN)
+            permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            permissions.add(Manifest.permission.BLUETOOTH)
+            permissions.add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        return permissions.all {
+            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun requestBluetoothPermissions() {
+        val permissions = mutableListOf<String>()
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            permissions.add(Manifest.permission.BLUETOOTH_SCAN)
+            permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            permissions.add(Manifest.permission.BLUETOOTH)
+            permissions.add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        ActivityCompat.requestPermissions(this, permissions.toTypedArray(), REQUEST_BLUETOOTH_PERM)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_BLUETOOTH_PERM) {
+            if (grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+                initBluetooth()
+            } else {
+                Toast.makeText(this, "蓝牙权限未授予，无法连接设备", Toast.LENGTH_SHORT).show()
+                tvElmStatus.text = "ELM：权限不足"
+            }
+        }
     }
 
     private fun buildMainUI(): LinearLayout {
@@ -337,60 +396,88 @@ class MainActivity : AppCompatActivity() {
         return (this * density).toInt()
     }
 
+    // ---------- 蓝牙核心逻辑（全异常保护） ----------
     private fun initBluetooth() {
-        val adapter = BluetoothAdapter.getDefaultAdapter()
-        if (adapter == null || !adapter.isEnabled) {
-            tvElmStatus.text = "ELM：蓝牙未开启"
-            return
-        }
-
-        val device: BluetoothDevice? = adapter.bondedDevices.firstOrNull {
-            it.name.contains("ELM", true) || it.name.contains("OBD", true)
-        }
-
-        if (device == null) {
-            tvElmStatus.text = "ELM：未找到设备"
-            return
-        }
-
-        Thread {
-            try {
-                bluetoothSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-                bluetoothSocket?.connect()
-                inputStream = bluetoothSocket?.inputStream
-                outputStream = bluetoothSocket?.outputStream
-
-                sendCommand("ATZ")
-                Thread.sleep(500)
-                sendCommand("ATE0")
-                Thread.sleep(200)
-                sendCommand("ATL0")
-                Thread.sleep(200)
-                sendCommand("ATS0")
-                Thread.sleep(200)
-                sendCommand("ATSP0")
-                Thread.sleep(200)
-
-                isPolling = true
-                runOnUiThread {
-                    tvElmStatus.text = "ELM：已连接"
-                    tvEcuStatus.text = "ECU：已连接"
-                }
-                startPolling()
-            } catch (e: IOException) {
-                e.printStackTrace()
-                runOnUiThread {
-                    tvElmStatus.text = "ELM：连接失败"
-                    tvEcuStatus.text = "ECU：未连接"
-                }
+        try {
+            val adapter = BluetoothAdapter.getDefaultAdapter()
+            if (adapter == null) {
+                tvElmStatus.text = "ELM：设备不支持"
+                return
             }
-        }.start()
+            if (!adapter.isEnabled) {
+                tvElmStatus.text = "ELM：蓝牙未开启"
+                return
+            }
+
+            val device: BluetoothDevice? = adapter.bondedDevices.firstOrNull {
+                it.name.contains("ELM", true) || it.name.contains("OBD", true)
+            }
+
+            if (device == null) {
+                tvElmStatus.text = "ELM：未找到设备"
+                return
+            }
+
+            Thread {
+                try {
+                    bluetoothSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                    bluetoothSocket?.connect()
+                    inputStream = bluetoothSocket?.inputStream
+                    outputStream = bluetoothSocket?.outputStream
+
+                    sendCommand("ATZ")
+                    Thread.sleep(500)
+                    sendCommand("ATE0")
+                    Thread.sleep(200)
+                    sendCommand("ATL0")
+                    Thread.sleep(200)
+                    sendCommand("ATS0")
+                    Thread.sleep(200)
+                    sendCommand("ATSP0")
+                    Thread.sleep(200)
+
+                    isPolling = true
+                    runOnUiThread {
+                        tvElmStatus.text = "ELM：已连接"
+                        tvEcuStatus.text = "ECU：已连接"
+                    }
+                    startPolling()
+                } catch (e: IOException) {
+                    runOnUiThread {
+                        tvElmStatus.text = "ELM：连接失败"
+                        tvEcuStatus.text = "ECU：未连接"
+                    }
+                } catch (e: SecurityException) {
+                    runOnUiThread {
+                        tvElmStatus.text = "ELM：权限不足"
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        tvElmStatus.text = "ELM：连接异常"
+                    }
+                }
+            }.start()
+        } catch (e: SecurityException) {
+            tvElmStatus.text = "ELM：权限不足"
+        } catch (e: Exception) {
+            tvElmStatus.text = "ELM：初始化失败"
+        }
     }
 
     private fun reconnectBluetooth() {
         isPolling = false
-        try { bluetoothSocket?.close() } catch (e: IOException) { }
-        initBluetooth()
+        try {
+            bluetoothSocket?.close()
+        } catch (e: Exception) { }
+        bluetoothSocket = null
+        inputStream = null
+        outputStream = null
+
+        if (checkBluetoothPermissions()) {
+            initBluetooth()
+        } else {
+            requestBluetoothPermissions()
+        }
     }
 
     private fun startPolling() {
@@ -422,9 +509,7 @@ class MainActivity : AppCompatActivity() {
         try {
             outputStream?.write((cmd + "\r").toByteArray())
             outputStream?.flush()
-        } catch (e: IOException) {
-            e.printStackTrace()
-        }
+        } catch (e: Exception) { }
     }
 
     private fun readResponse(): String {
@@ -433,7 +518,7 @@ class MainActivity : AppCompatActivity() {
             Thread.sleep(50)
             val len = inputStream?.read(buffer) ?: 0
             String(buffer, 0, len).trim()
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             ""
         }
     }
@@ -498,7 +583,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    tvFaultResult.text = "检测失败：${e.message}"
+                    tvFaultResult.text = "检测失败"
                 }
             }
         }.start()
@@ -507,6 +592,8 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         isPolling = false
-        try { bluetoothSocket?.close() } catch (e: IOException) { }
+        try {
+            bluetoothSocket?.close()
+        } catch (e: Exception) { }
     }
 }
