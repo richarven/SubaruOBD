@@ -1,9 +1,11 @@
 package com.autoscan.legacyobd
 
 import android.Manifest
+import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
@@ -53,24 +55,26 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvConnect: TextView
 
     private val REQUEST_BLUETOOTH_PERM = 1001
+    private val REQUEST_ENABLE_BLUETOOTH = 1002
+    private val bluetoothAdapter: BluetoothAdapter? by lazy { BluetoothAdapter.getDefaultAdapter() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // 全局异常兜底，避免极端情况闪退
         Thread.setDefaultUncaughtExceptionHandler { _, _ -> }
 
         setContentView(buildMainUI())
         showDashboard()
 
-        // 先检查权限，有权限才初始化蓝牙
+        // 第一步：检查权限
         if (checkBluetoothPermissions()) {
-            initBluetooth()
+            // 第二步：自动检测蓝牙是否打开
+            checkBluetoothEnabled()
         } else {
             requestBluetoothPermissions()
         }
     }
 
-    // ---------- 权限检查与申请 ----------
+    // ---------- 权限处理 ----------
     private fun checkBluetoothPermissions(): Boolean {
         val permissions = mutableListOf<String>()
         if (android.os.Build.VERSION.SDK_INT >= 31) {
@@ -105,14 +109,147 @@ class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_BLUETOOTH_PERM) {
             if (grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
-                initBluetooth()
+                checkBluetoothEnabled()
             } else {
-                Toast.makeText(this, "蓝牙权限未授予，无法连接设备", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "蓝牙权限未授予", Toast.LENGTH_SHORT).show()
                 tvElmStatus.text = "ELM：权限不足"
             }
         }
     }
 
+    // ---------- 蓝牙开关自动检测 ----------
+    private fun checkBluetoothEnabled() {
+        if (bluetoothAdapter == null) {
+            tvElmStatus.text = "ELM：设备不支持"
+            return
+        }
+        if (bluetoothAdapter?.isEnabled == true) {
+            // 蓝牙已打开，自动尝试连接ELM设备
+            autoConnectElm()
+        } else {
+            // 蓝牙未打开，弹出开启请求
+            val enableIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
+            startActivityForResult(enableIntent, REQUEST_ENABLE_BLUETOOTH)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_ENABLE_BLUETOOTH) {
+            if (resultCode == RESULT_OK) {
+                // 用户打开蓝牙，自动连接
+                autoConnectElm()
+            } else {
+                tvElmStatus.text = "ELM：蓝牙未开启"
+                Toast.makeText(this, "请先打开蓝牙", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    // ---------- 自动连接ELM设备 ----------
+    private fun autoConnectElm() {
+        try {
+            val device = bluetoothAdapter?.bondedDevices?.firstOrNull {
+                it.name.contains("ELM", true) || it.name.contains("OBD", true)
+            }
+            if (device != null) {
+                connectToDevice(device)
+            } else {
+                tvElmStatus.text = "ELM：未找到设备"
+            }
+        } catch (e: SecurityException) {
+            tvElmStatus.text = "ELM：权限不足"
+        }
+    }
+
+    // ---------- 显示已配对设备列表 ----------
+    private fun showDeviceListDialog() {
+        try {
+            val bondedDevices = bluetoothAdapter?.bondedDevices ?: return
+            if (bondedDevices.isEmpty()) {
+                Toast.makeText(this, "没有已配对的蓝牙设备", Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            // 构建设备列表
+            val deviceList = bondedDevices.toList()
+            val deviceNames = deviceList.map { 
+                try {
+                    "${it.name}\n${it.address}"
+                } catch (e: SecurityException) {
+                    "未知设备\n${it.address}"
+                }
+            }.toTypedArray()
+
+            AlertDialog.Builder(this)
+                .setTitle("选择蓝牙设备")
+                .setItems(deviceNames) { _, which ->
+                    connectToDevice(deviceList[which])
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        } catch (e: SecurityException) {
+            Toast.makeText(this, "蓝牙权限不足", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ---------- 连接指定设备 ----------
+    private fun connectToDevice(device: BluetoothDevice) {
+        // 先断开现有连接
+        disconnect()
+
+        Thread {
+            try {
+                runOnUiThread { tvElmStatus.text = "ELM：连接中..." }
+
+                bluetoothSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                bluetoothSocket?.connect()
+                inputStream = bluetoothSocket?.inputStream
+                outputStream = bluetoothSocket?.outputStream
+
+                // ELM初始化
+                sendCommand("ATZ")
+                Thread.sleep(500)
+                sendCommand("ATE0")
+                Thread.sleep(200)
+                sendCommand("ATL0")
+                Thread.sleep(200)
+                sendCommand("ATS0")
+                Thread.sleep(200)
+                sendCommand("ATSP0")
+                Thread.sleep(200)
+
+                isPolling = true
+                runOnUiThread {
+                    tvElmStatus.text = "ELM：已连接"
+                    tvEcuStatus.text = "ECU：已连接"
+                    Toast.makeText(this, "已连接 ${device.name}", Toast.LENGTH_SHORT).show()
+                }
+                startPolling()
+
+            } catch (e: IOException) {
+                runOnUiThread {
+                    tvElmStatus.text = "ELM：连接失败"
+                    tvEcuStatus.text = "ECU：未连接"
+                    Toast.makeText(this, "连接失败", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: SecurityException) {
+                runOnUiThread { tvElmStatus.text = "ELM：权限不足" }
+            }
+        }.start()
+    }
+
+    private fun disconnect() {
+        isPolling = false
+        try {
+            bluetoothSocket?.close()
+        } catch (e: Exception) { }
+        bluetoothSocket = null
+        inputStream = null
+        outputStream = null
+    }
+
+    // ---------- UI构建 ----------
     private fun buildMainUI(): LinearLayout {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -163,7 +300,6 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 48.dp()
             )
-
             addView(TextView(this@MainActivity).apply {
                 text = "Subaru OBD 力狮2.5GT"
                 setTextColor(Color.WHITE)
@@ -207,7 +343,6 @@ class MainActivity : AppCompatActivity() {
             }
             menuLayout.addView(btn)
         }
-
         return menuLayout
     }
 
@@ -248,7 +383,13 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setBackgroundColor(Color.parseColor("#7B1FA2"))
             layoutParams = LinearLayout.LayoutParams(72.dp(), 32.dp())
-            setOnClickListener { reconnectBluetooth() }
+            setOnClickListener {
+                if (checkBluetoothPermissions() && bluetoothAdapter?.isEnabled == true) {
+                    showDeviceListDialog()
+                } else {
+                    checkBluetoothEnabled()
+                }
+            }
         }
 
         bottomBar.addView(tvElmStatus)
@@ -258,6 +399,7 @@ class MainActivity : AppCompatActivity() {
         return bottomBar
     }
 
+    // ---------- 页面切换 ----------
     private fun showDashboard() {
         contentContainer.removeAllViews()
         contentContainer.addView(buildDashboardPage())
@@ -396,90 +538,7 @@ class MainActivity : AppCompatActivity() {
         return (this * density).toInt()
     }
 
-    // ---------- 蓝牙核心逻辑（全异常保护） ----------
-    private fun initBluetooth() {
-        try {
-            val adapter = BluetoothAdapter.getDefaultAdapter()
-            if (adapter == null) {
-                tvElmStatus.text = "ELM：设备不支持"
-                return
-            }
-            if (!adapter.isEnabled) {
-                tvElmStatus.text = "ELM：蓝牙未开启"
-                return
-            }
-
-            val device: BluetoothDevice? = adapter.bondedDevices.firstOrNull {
-                it.name.contains("ELM", true) || it.name.contains("OBD", true)
-            }
-
-            if (device == null) {
-                tvElmStatus.text = "ELM：未找到设备"
-                return
-            }
-
-            Thread {
-                try {
-                    bluetoothSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-                    bluetoothSocket?.connect()
-                    inputStream = bluetoothSocket?.inputStream
-                    outputStream = bluetoothSocket?.outputStream
-
-                    sendCommand("ATZ")
-                    Thread.sleep(500)
-                    sendCommand("ATE0")
-                    Thread.sleep(200)
-                    sendCommand("ATL0")
-                    Thread.sleep(200)
-                    sendCommand("ATS0")
-                    Thread.sleep(200)
-                    sendCommand("ATSP0")
-                    Thread.sleep(200)
-
-                    isPolling = true
-                    runOnUiThread {
-                        tvElmStatus.text = "ELM：已连接"
-                        tvEcuStatus.text = "ECU：已连接"
-                    }
-                    startPolling()
-                } catch (e: IOException) {
-                    runOnUiThread {
-                        tvElmStatus.text = "ELM：连接失败"
-                        tvEcuStatus.text = "ECU：未连接"
-                    }
-                } catch (e: SecurityException) {
-                    runOnUiThread {
-                        tvElmStatus.text = "ELM：权限不足"
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        tvElmStatus.text = "ELM：连接异常"
-                    }
-                }
-            }.start()
-        } catch (e: SecurityException) {
-            tvElmStatus.text = "ELM：权限不足"
-        } catch (e: Exception) {
-            tvElmStatus.text = "ELM：初始化失败"
-        }
-    }
-
-    private fun reconnectBluetooth() {
-        isPolling = false
-        try {
-            bluetoothSocket?.close()
-        } catch (e: Exception) { }
-        bluetoothSocket = null
-        inputStream = null
-        outputStream = null
-
-        if (checkBluetoothPermissions()) {
-            initBluetooth()
-        } else {
-            requestBluetoothPermissions()
-        }
-    }
-
+    // ---------- 数据轮询与解析 ----------
     private fun startPolling() {
         val cmds = listOf(
             "010C", "010B", "0105", "010F",
@@ -568,6 +627,7 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) { }
     }
 
+    // ---------- 故障检测 ----------
     private fun startFullScan() {
         showFault()
         Thread {
@@ -582,18 +642,13 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread {
-                    tvFaultResult.text = "检测失败"
-                }
+                runOnUiThread { tvFaultResult.text = "检测失败" }
             }
         }.start()
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        isPolling = false
-        try {
-            bluetoothSocket?.close()
-        } catch (e: Exception) { }
+        disconnect()
     }
 }
