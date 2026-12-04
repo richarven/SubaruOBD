@@ -2,104 +2,177 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:padding="4dp">
 
-    <!-- 第一行：转速 + 涡轮压力 -->
+    <!-- 第1行：核心大参数 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:weightSum="4">
 
         <TextView
             android:id="@+id/tv_rpm"
             android:layout_width="0dp"
-            android:layout_weight="1"
             android:layout_height="match_parent"
+            android:layout_weight="1"
             android:gravity="center"
             android:text="0\nrpm"
             android:textColor="#ffffff"
-            android:textSize="30sp"
-            android:background="#222222"
-            android:layout_marginEnd="4dp"/>
+            android:textSize="22sp"
+            android:background="#1e1e1e"
+            android:layout_marginEnd="3dp"/>
 
         <TextView
             android:id="@+id/tv_boost"
             android:layout_width="0dp"
-            android:layout_weight="1"
             android:layout_height="match_parent"
+            android:layout_weight="1"
             android:gravity="center"
             android:text="0.0\nbar"
             android:textColor="#FF9800"
-            android:textSize="30sp"
-            android:background="#222222"
-            android:layout_marginStart="4dp"/>
-    </LinearLayout>
-
-    <!-- 第二行：水温 + 空燃比 -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="horizontal"
-        android:layout_marginTop="6dp">
-
-        <TextView
-            android:id="@+id/tv_ect"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="0\n℃水温"
-            android:textColor="#ffffff"
             android:textSize="22sp"
-            android:background="#222222"
-            android:layout_marginEnd="4dp"/>
+            android:background="#1e1e1e"
+            android:layout_marginEnd="3dp"/>
 
         <TextView
             android:id="@+id/tv_afr"
             android:layout_width="0dp"
-            android:layout_weight="1"
             android:layout_height="match_parent"
+            android:layout_weight="1"
             android:gravity="center"
-            android:text="0\n空燃比"
+            android:text="0.0\n空燃比"
             android:textColor="#ffffff"
             android:textSize="22sp"
-            android:background="#222222"
-            android:layout_marginStart="4dp"/>
+            android:background="#1e1e1e"
+            android:layout_marginEnd="3dp"/>
+
+        <TextView
+            android:id="@+id/tv_ect"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="0\n℃水温"
+            android:textColor="#4CAF50"
+            android:textSize="22sp"
+            android:background="#1e1e1e"/>
     </LinearLayout>
 
-    <!-- 第三行：电瓶电压 + 节气门开度 -->
+    <!-- 第2行：燃烧与负荷参数 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:orientation="horizontal"
-        android:layout_marginTop="6dp">
+        android:weightSum="4"
+        android:layout_marginTop="3dp">
 
         <TextView
-            android:id="@+id/tv_battery_dash"
+            android:id="@+id/tv_iat"
             android:layout_width="0dp"
-            android:layout_weight="1"
             android:layout_height="match_parent"
+            android:layout_weight="1"
             android:gravity="center"
-            android:text="0.0\nV电瓶"
-            android:textColor="#4CAF50"
-            android:textSize="22sp"
-            android:background="#222222"
-            android:layout_marginEnd="4dp"/>
+            android:text="0\n℃进气"
+            android:textColor="#ffffff"
+            android:textSize="18sp"
+            android:background="#1e1e1e"
+            android:layout_marginEnd="3dp"/>
+
+        <TextView
+            android:id="@+id/tv_load"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="0\n%负荷"
+            android:textColor="#ffffff"
+            android:textSize="18sp"
+            android:background="#1e1e1e"
+            android:layout_marginEnd="3dp"/>
 
         <TextView
             android:id="@+id/tv_throttle"
             android:layout_width="0dp"
-            android:layout_weight="1"
             android:layout_height="match_parent"
+            android:layout_weight="1"
             android:gravity="center"
             android:text="0\n%节气门"
             android:textColor="#ffffff"
-            android:textSize="22sp"
-            android:background="#222222"
-            android:layout_marginStart="4dp"/>
+            android:textSize="18sp"
+            android:background="#1e1e1e"
+            android:layout_marginEnd="3dp"/>
+
+        <TextView
+            android:id="@+id/tv_stft"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="0.0\n%短修"
+            android:textColor="#ffffff"
+            android:textSize="18sp"
+            android:background="#1e1e1e"/>
+    </LinearLayout>
+
+    <!-- 第3行：进气与工况参数 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal"
+        android:weightSum="4"
+        android:layout_marginTop="3dp">
+
+        <TextView
+            android:id="@+id/tv_map"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="0\nkPa歧管"
+            android:textColor="#ffffff"
+            android:textSize="18sp"
+            android:background="#1e1e1e"
+            android:layout_marginEnd="3dp"/>
+
+        <TextView
+            android:id="@+id/tv_speed"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="0\nkm/h"
+            android:textColor="#ffffff"
+            android:textSize="18sp"
+            android:background="#1e1e1e"
+            android:layout_marginEnd="3dp"/>
+
+        <TextView
+            android:id="@+id/tv_maf"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="0.0\ng/s进气"
+            android:textColor="#ffffff"
+            android:textSize="18sp"
+            android:background="#1e1e1e"
+            android:layout_marginEnd="3dp"/>
+
+        <TextView
+            android:id="@+id/tv_ltft"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="0.0\n%长修"
+            android:textColor="#ffffff"
+            android:textSize="18sp"
+            android:background="#1e1e1e"/>
     </LinearLayout>
 
 </LinearLayout>
