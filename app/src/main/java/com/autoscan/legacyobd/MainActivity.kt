@@ -30,6 +30,8 @@ class MainActivity : AppCompatActivity() {
     private var inputStream: InputStream? = null
     private var outputStream: OutputStream? = null
     private var isPolling = false
+    private var isReconnecting = false
+    private var lastConnectedDevice: BluetoothDevice? = null
     private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
     private val dataMap = mutableMapOf<String, Float>()
@@ -65,9 +67,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(buildMainUI())
         showDashboard()
 
-        // 第一步：检查权限
         if (checkBluetoothPermissions()) {
-            // 第二步：自动检测蓝牙是否打开
             checkBluetoothEnabled()
         } else {
             requestBluetoothPermissions()
@@ -117,17 +117,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- 蓝牙开关自动检测 ----------
+    // ---------- 蓝牙开关检测 ----------
     private fun checkBluetoothEnabled() {
         if (bluetoothAdapter == null) {
             tvElmStatus.text = "ELM：设备不支持"
             return
         }
         if (bluetoothAdapter?.isEnabled == true) {
-            // 蓝牙已打开，自动尝试连接ELM设备
             autoConnectElm()
         } else {
-            // 蓝牙未打开，弹出开启请求
             val enableIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
             startActivityForResult(enableIntent, REQUEST_ENABLE_BLUETOOTH)
         }
@@ -137,7 +135,6 @@ class MainActivity : AppCompatActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_ENABLE_BLUETOOTH) {
             if (resultCode == RESULT_OK) {
-                // 用户打开蓝牙，自动连接
                 autoConnectElm()
             } else {
                 tvElmStatus.text = "ELM：蓝牙未开启"
@@ -146,7 +143,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- 自动连接ELM设备 ----------
+    // ---------- 自动连接ELM ----------
     private fun autoConnectElm() {
         try {
             val device = bluetoothAdapter?.bondedDevices?.firstOrNull {
@@ -162,7 +159,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- 显示已配对设备列表 ----------
+    // ---------- 设备列表弹窗 ----------
     private fun showDeviceListDialog() {
         try {
             val bondedDevices = bluetoothAdapter?.bondedDevices ?: return
@@ -171,9 +168,8 @@ class MainActivity : AppCompatActivity() {
                 return
             }
 
-            // 构建设备列表
             val deviceList = bondedDevices.toList()
-            val deviceNames = deviceList.map { 
+            val deviceNames = deviceList.map {
                 try {
                     "${it.name}\n${it.address}"
                 } catch (e: SecurityException) {
@@ -184,6 +180,7 @@ class MainActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle("选择蓝牙设备")
                 .setItems(deviceNames) { _, which ->
+                    isReconnecting = false
                     connectToDevice(deviceList[which])
                 }
                 .setNegativeButton("取消", null)
@@ -195,8 +192,8 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- 连接指定设备 ----------
     private fun connectToDevice(device: BluetoothDevice) {
-        // 先断开现有连接
         disconnect()
+        lastConnectedDevice = device
 
         Thread {
             try {
@@ -207,7 +204,6 @@ class MainActivity : AppCompatActivity() {
                 inputStream = bluetoothSocket?.inputStream
                 outputStream = bluetoothSocket?.outputStream
 
-                // ELM初始化
                 sendCommand("ATZ")
                 Thread.sleep(500)
                 sendCommand("ATE0")
@@ -220,10 +216,10 @@ class MainActivity : AppCompatActivity() {
                 Thread.sleep(200)
 
                 isPolling = true
+                isReconnecting = false
                 runOnUiThread {
                     tvElmStatus.text = "ELM：已连接"
                     tvEcuStatus.text = "ECU：已连接"
-                    Toast.makeText(this, "已连接 ${device.name}", Toast.LENGTH_SHORT).show()
                 }
                 startPolling()
 
@@ -231,16 +227,62 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     tvElmStatus.text = "ELM：连接失败"
                     tvEcuStatus.text = "ECU：未连接"
-                    Toast.makeText(this, "连接失败", Toast.LENGTH_SHORT).show()
                 }
+                startReconnectLoop()
             } catch (e: SecurityException) {
                 runOnUiThread { tvElmStatus.text = "ELM：权限不足" }
             }
         }.start()
     }
 
+    // ---------- 自动重连循环 ----------
+    private fun startReconnectLoop() {
+        if (isReconnecting || lastConnectedDevice == null) return
+        isReconnecting = true
+
+        Thread {
+            var retryCount = 0
+            while (isReconnecting && lastConnectedDevice != null) {
+                try {
+                    if (bluetoothAdapter?.isEnabled != true) {
+                        Thread.sleep(3000)
+                        continue
+                    }
+
+                    runOnUiThread { tvElmStatus.text = "ELM：重连中(${retryCount + 1})..." }
+
+                    bluetoothSocket = lastConnectedDevice!!.createRfcommSocketToServiceRecord(SPP_UUID)
+                    bluetoothSocket?.connect()
+                    inputStream = bluetoothSocket?.inputStream
+                    outputStream = bluetoothSocket?.outputStream
+
+                    sendCommand("ATZ")
+                    Thread.sleep(500)
+                    sendCommand("ATE0")
+                    Thread.sleep(200)
+                    sendCommand("ATSP0")
+                    Thread.sleep(200)
+
+                    isPolling = true
+                    isReconnecting = false
+                    runOnUiThread {
+                        tvElmStatus.text = "ELM：已连接"
+                        tvEcuStatus.text = "ECU：已连接"
+                    }
+                    startPolling()
+                    return@Thread
+
+                } catch (e: Exception) {
+                    retryCount++
+                    Thread.sleep(3000) // 每3秒重试一次
+                }
+            }
+        }.start()
+    }
+
     private fun disconnect() {
         isPolling = false
+        isReconnecting = false
         try {
             bluetoothSocket?.close()
         } catch (e: Exception) { }
@@ -538,7 +580,7 @@ class MainActivity : AppCompatActivity() {
         return (this * density).toInt()
     }
 
-    // ---------- 数据轮询与解析 ----------
+    // ---------- 数据轮询 ----------
     private fun startPolling() {
         val cmds = listOf(
             "010C", "010B", "0105", "010F",
@@ -558,7 +600,10 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread { updateDashboard() }
                     Thread.sleep(200)
                 } catch (e: Exception) {
-                    Thread.sleep(1000)
+                    // 读写异常触发重连
+                    isPolling = false
+                    startReconnectLoop()
+                    break
                 }
             }
         }.start()
@@ -578,7 +623,7 @@ class MainActivity : AppCompatActivity() {
             val len = inputStream?.read(buffer) ?: 0
             String(buffer, 0, len).trim()
         } catch (e: Exception) {
-            ""
+            throw e // 读取异常向上抛出，触发重连
         }
     }
 
@@ -650,5 +695,6 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         disconnect()
+        lastConnectedDevice = null
     }
 }
