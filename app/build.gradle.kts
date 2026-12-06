@@ -8,17 +8,17 @@ android {
     compileSdk = 33
 
    defaultConfig {
-    applicationId "com.autoscan.legacyobd"
-    minSdkVersion 21       // 最低兼容安卓5.0，完全覆盖8.1
-    targetSdkVersion 27    // 目标版本对齐安卓8.1，避免高版本权限兼容问题
-    versionCode 1
-    versionName "1.0"
+    applicationId = "com.autoscan.legacyobd"
+    minSdk = 21
+    targetSdk = 27
+    versionCode = 1
+    versionName = "1.0"
 
     ndk {
-        // 同时支持32/64位ARM，适配你的A53 64位CPU
-        abiFilters "armeabi-v7a", "arm64-v8a"
+        abiFilters += listOf("armeabi-v7a", "arm64-v8a")
     }
 }
+
 
 
     buildTypes {
