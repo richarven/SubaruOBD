@@ -143,7 +143,7 @@ class MainActivity : AppCompatActivity() {
     private var tripMaxEct = 0f
     private var tripMaxLoad = 0f
     private var tripMaxPower = 0f
-    private var tripStartTime = System.currentTimeMillis()
+    private val tripStartTime = System.currentTimeMillis()
     private var tripDistance = 0f
     private var tripFuelUsed = 0f
     private var lastSpeed = 0f
@@ -472,6 +472,7 @@ class MainActivity : AppCompatActivity() {
             val fileName = "OBD_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.csv"
             val file = File(dir, fileName)
             logWriter = FileWriter(file, true)
+            // 写入表头
             logWriter?.write("时间,转速,涡轮压力,水温,进气温度,空燃比,负荷,节气门,短修,长修,歧管压力,车速,进气流量,点火提前角,马力,扭矩\n")
             logWriter?.flush()
             isLogging = true
@@ -675,7 +676,7 @@ class MainActivity : AppCompatActivity() {
             }
             val rightPanel = FrameLayout(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                boostWaveView = MultiWaveView(this)
+                boostWaveView = MultiWaveView(this@MainActivity)
                 addView(boostWaveView)
             }
             splitLayout.addView(leftPanel)
@@ -1184,44 +1185,43 @@ class MainActivity : AppCompatActivity() {
                 val file = File(dir, fileName)
 
                 val report = buildString {
-                    append("═══════════════════════════════════\n")
+                    append("═══════════════════════════════\n")
                     append("      车辆诊断报告\n")
-                    append("═══════════════════════════════════\n\n")
+                    append("═══════════════════════════════\n\n")
                     append("车型：$vehicleModel\n")
                     if (vinCode.isNotBlank()) append("车架号：$vinCode\n")
                     append("报告时间：${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())}\n\n")
 
-                    append("───────────────────────────\n")
+                    append("─────────────────────\n")
                     append("一、故障码检测\n")
-                    append("───────────────────────────\n")
-                    // 简化输出，实际可扩展完整故障信息
+                    append("─────────────────────\n")
                     append("详见故障诊断页面\n\n")
 
-                    append("───────────────────────────\n")
+                    append("─────────────────────\n")
                     append("二、当前核心数据\n")
-                    append("───────────────────────────\n")
+                    append("─────────────────────\n")
                     append("转速：${String.format("%.0f", dataMap["010C"] ?: 0f)} rpm\n")
                     append("水温：${String.format("%.0f", dataMap["0105"] ?: 0f)} ℃\n")
                     append("涡轮压力：${String.format("%.2f", (dataMap["010B"] ?: 0f) - (dataMap["0133"] ?: 101.3f) / 100f)} bar\n")
                     append("电瓶电压：${String.format("%.2f", dataMap["0142"] ?: 0f)} V\n\n")
 
-                    append("───────────────────────────\n")
+                    append("─────────────────────\n")
                     append("三、电瓶健康评估\n")
-                    append("───────────────────────────\n")
+                    append("─────────────────────\n")
                     append("怠速电压：${String.format("%.2f", idleVoltage)} V\n")
                     append("评级：$batteryRating\n\n")
 
-                    append("───────────────────────────\n")
+                    append("─────────────────────\n")
                     append("四、行程统计\n")
-                    append("───────────────────────────\n")
+                    append("─────────────────────\n")
                     val duration = (System.currentTimeMillis() - tripStartTime) / 1000 / 60
                     append("运行时间：$duration 分钟\n")
                     append("最高转速：${String.format("%.0f", tripMaxRpm)} rpm\n")
                     append("最高增压：${String.format("%.2f", tripMaxBoost)} bar\n\n")
 
-                    append("═══════════════════════════════════\n")
+                    append("═══════════════════════════════\n")
                     append("报告生成：Subaru OBD 专业版\n")
-                    append("═══════════════════════════════════\n")
+                    append("═══════════════════════════════\n")
                 }
 
                 FileWriter(file).use { it.write(report) }
@@ -1661,7 +1661,7 @@ class MainActivity : AppCompatActivity() {
             // 中冷效率
             val ambientTemp = 25f
             val pressureRatio = map / atm
-            val idealIat = ambientTemp * pressureRatio.pow(0.286).toFloat()
+            val idealIat = ambientTemp * pressureRatio.pow(0.286f).toFloat()
             val intercoolerEff = ((idealIat - ambientTemp) - (iat - ambientTemp)) / (idealIat - ambientTemp) * 100f
 
             // 电瓶评级
