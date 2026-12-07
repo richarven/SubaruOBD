@@ -567,9 +567,9 @@ class MainActivity : AppCompatActivity() {
 
     val menuLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        layoutParams = ScrollView.LayoutParams(
-            ScrollView.LayoutParams.MATCH_PARENT,
-            ScrollView.LayoutParams.WRAP_CONTENT
+        layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
         )
     }
 
@@ -613,7 +613,6 @@ class MainActivity : AppCompatActivity() {
     scroll.addView(menuLayout)
     return scroll
     }
-
     private fun buildBottomBar(): LinearLayout {
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
