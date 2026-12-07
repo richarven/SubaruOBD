@@ -556,53 +556,62 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun buildSideMenu(): LinearLayout {
-        val menuLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#1e1e1e"))
-            layoutParams = LinearLayout.LayoutParams(
-                120.dp(),
-                LinearLayout.LayoutParams.MATCH_PARENT
-            )
-        }
-
-        val menuItems = listOf(
-            "仪表板" to { showDashboard() },
-            "分屏模式" to { toggleSplitScreen() },
-            "实时数据" to { showRealtime() },
-            "涡轮波形" to { showBoostWave() },
-            "性能测试" to { showPerformanceTest() },
-            "油耗统计" to { showFuelStats() },
-            "故障诊断" to { showFault() },
-            "全车体检" to { startFullScan() },
-            "主动测试" to { startMode6Test() },
-            "冻结帧" to { readFreezeFrame() },
-            "排放检测" to { checkImReady() },
-            "行程统计" to { showTripStats() },
-            "系统拓扑" to { showTopology() },
-            "诊断报告" to { exportDiagnosticReport() },
-            "夜间模式" to { toggleNightMode() },
-            "一键检测" to { startFullScan() }
+    private fun buildSideMenu(): ScrollView {
+    val scroll = ScrollView(this).apply {
+        layoutParams = LinearLayout.LayoutParams(
+            120.dp(),
+            LinearLayout.LayoutParams.MATCH_PARENT
         )
+        setBackgroundColor(Color.parseColor("#1e1e1e"))
+    }
 
-        menuItems.forEach { (text, action) ->
-            val btn = TextView(this).apply {
-                this.text = text
-                gravity = Gravity.CENTER
-                textSize = 12f
-                setTextColor(Color.WHITE)
-                setBackgroundColor(Color.parseColor("#7B1FA2"))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    38.dp()
-                ).apply {
-                    bottomMargin = 2.dp()
-                }
-                setOnClickListener { action() }
+    val menuLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = ScrollView.LayoutParams(
+            ScrollView.LayoutParams.MATCH_PARENT,
+            ScrollView.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    val menuItems = listOf(
+        "仪表板" to { showDashboard() },
+        "分屏模式" to { toggleSplitScreen() },
+        "实时数据" to { showRealtime() },
+        "涡轮波形" to { showBoostWave() },
+        "性能测试" to { showPerformanceTest() },
+        "油耗统计" to { showFuelStats() },
+        "故障诊断" to { showFault() },
+        "全车体检" to { startFullScan() },
+        "主动测试" to { startMode6Test() },
+        "冻结帧" to { readFreezeFrame() },
+        "排放检测" to { checkImReady() },
+        "行程统计" to { showTripStats() },
+        "系统拓扑" to { showTopology() },
+        "诊断报告" to { exportDiagnosticReport() },
+        "夜间模式" to { toggleNightMode() },
+        "一键检测" to { startFullScan() }
+    )
+
+    menuItems.forEach { (text, action) ->
+        val btn = TextView(this).apply {
+            this.text = text
+            gravity = Gravity.CENTER
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#7B1FA2"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                38.dp()
+            ).apply {
+                bottomMargin = 2.dp()
             }
-            menuLayout.addView(btn)
+            setOnClickListener { action() }
         }
-        return menuLayout
+        menuLayout.addView(btn)
+    }
+
+    scroll.addView(menuLayout)
+    return scroll
     }
 
     private fun buildBottomBar(): LinearLayout {
