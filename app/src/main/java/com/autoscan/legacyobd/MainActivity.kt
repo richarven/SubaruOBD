@@ -5,7 +5,10 @@ import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
@@ -18,8 +21,11 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -199,6 +205,40 @@ class MainActivity : AppCompatActivity() {
     private val REQUEST_STORAGE_PERM = 1003
     private val bluetoothAdapter: BluetoothAdapter? by lazy { BluetoothAdapter.getDefaultAdapter() }
 
+    // ========== 蓝牙扫描相关变量 ==========
+    private var isScanning = false
+    private val scannedDevices = mutableListOf<BluetoothDevice>()
+    private lateinit var scanDialog: AlertDialog
+    private lateinit var scanDeviceListAdapter: ArrayAdapter<String>
+
+    // OBD设备名称过滤关键词
+    private val obdNameKeywords = listOf(
+        "ELM", "OBD", "OBDII", "OBD-II",
+        "VLINKER", "V-LINK", "OBDLINK",
+        "ICAR", "KONNWEI", "VIEECAR", "MUCAR"
+    )
+
+    // 蓝牙扫描广播接收器
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                BluetoothDevice.ACTION_FOUND -> {
+                    val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                    if (device != null && !scannedDevices.any { it.address == device.address }) {
+                        scannedDevices.add(device)
+                        refreshSortedDeviceList()
+                    }
+                }
+                BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                    isScanning = false
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "扫描完成", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
     // 告警阈值
     private val WARN_ECT = 105f
     private val WARN_BOOST = 1.2f
@@ -315,9 +355,7 @@ class MainActivity : AppCompatActivity() {
     // ========== 自动连接ELM ==========
     private fun autoConnectElm() {
         try {
-            val device = bluetoothAdapter?.bondedDevices?.firstOrNull {
-                it.name.contains("ELM", true) || it.name.contains("OBD", true)
-            }
+            val device = bluetoothAdapter?.bondedDevices?.firstOrNull { isObdDevice(it) }
             if (device != null) {
                 connectToDevice(device)
             } else {
@@ -328,11 +366,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ========== 设备列表弹窗 ==========
-        // ========== 连接类型选择弹窗（对齐Car Scanner设计） ==========
+    // ========== 连接类型选择弹窗（对齐Car Scanner设计） ==========
     private fun showConnectionTypeDialog() {
         val types = arrayOf("Wi-Fi", "Bluetooth", "Bluetooth LE (4.0+)")
-        var selectedType = 1 // 默认选中经典蓝牙
+        var selectedType = 1
 
         val dialogView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -349,7 +386,6 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = 12.dp() }
         }
 
-        // 类型单选列表
         val typeList = ListView(this).apply {
             adapter = ArrayAdapter(
                 this@MainActivity,
@@ -363,7 +399,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 设备选择区域
         val deviceSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -447,14 +482,13 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("连通")
             .setView(dialogView)
-            .setPositiveButton("确定") { _, _ ->
-                // 确认后保持当前连接状态，已选设备自动生效
-            }
+            .setPositiveButton("确定") { _, _ -> }
             .setNegativeButton("取消", null)
             .show()
     }
 
-        private fun showDeviceListDialog(onDeviceSelected: (BluetoothDevice) -> Unit = {}) {
+    // ========== 设备列表弹窗 ==========
+    private fun showDeviceListDialog(onDeviceSelected: (BluetoothDevice) -> Unit = {}) {
         try {
             scannedDevices.clear()
             val bondedDevices = bluetoothAdapter?.bondedDevices ?: listOf()
@@ -466,7 +500,7 @@ class MainActivity : AppCompatActivity() {
 
             val listView = ListView(this).apply {
                 adapter = scanDeviceListAdapter
-                onItemClickListener = { _, _, position, _ ->
+                onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
                     stopBluetoothScan()
                     scanDialog.dismiss()
                     isReconnecting = false
@@ -503,6 +537,84 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ========== 蓝牙扫描核心函数 ==========
+    private fun startBluetoothScan() {
+        if (bluetoothAdapter?.isEnabled != true) return
+        if (isScanning) return
+
+        try {
+            bluetoothAdapter?.cancelDiscovery()
+            scannedDevices.clear()
+
+            bluetoothAdapter?.bondedDevices?.let { scannedDevices.addAll(it) }
+            refreshSortedDeviceList()
+
+            val filter = IntentFilter().apply {
+                addAction(BluetoothDevice.ACTION_FOUND)
+                addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+            }
+            registerReceiver(bluetoothReceiver, filter)
+
+            isScanning = true
+            bluetoothAdapter?.startDiscovery()
+            Toast.makeText(this, "正在扫描蓝牙设备...", Toast.LENGTH_SHORT).show()
+
+            Thread {
+                Thread.sleep(12000)
+                if (isScanning) stopBluetoothScan()
+            }.start()
+
+        } catch (e: SecurityException) {
+            Toast.makeText(this, "位置权限不足，无法扫描", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun stopBluetoothScan() {
+        try {
+            if (isScanning) {
+                bluetoothAdapter?.cancelDiscovery()
+                isScanning = false
+            }
+            unregisterReceiver(bluetoothReceiver)
+        } catch (e: Exception) { }
+    }
+
+    private fun refreshSortedDeviceList() {
+        runOnUiThread {
+            val sorted = sortDevicesByObdPriority(scannedDevices)
+            val names = sorted.map { formatDeviceName(it) }
+            scanDeviceListAdapter.clear()
+            scanDeviceListAdapter.addAll(names)
+            scanDeviceListAdapter.notifyDataSetChanged()
+        }
+    }
+
+    private fun sortDevicesByObdPriority(devices: List<BluetoothDevice>): List<BluetoothDevice> {
+        return devices.sortedWith(compareBy(
+            { !isObdDevice(it) },
+            { it.bondState != BluetoothDevice.BOND_BONDED },
+            { it.name ?: "" }
+        ))
+    }
+
+    private fun isObdDevice(device: BluetoothDevice): Boolean {
+        return try {
+            val name = device.name?.uppercase() ?: return false
+            obdNameKeywords.any { name.contains(it, true) }
+        } catch (e: SecurityException) {
+            false
+        }
+    }
+
+    private fun formatDeviceName(device: BluetoothDevice): String {
+        return try {
+            val name = device.name ?: "未知设备"
+            val bonded = if (device.bondState == BluetoothDevice.BOND_BONDED) "[已配对]" else ""
+            "$name\n${device.address} $bonded"
+        } catch (e: SecurityException) {
+            "未知设备\n${device.address}"
+        }
+    }
 
     // ========== 连接指定设备 ==========
     private fun connectToDevice(device: BluetoothDevice) {
@@ -532,7 +644,6 @@ class MainActivity : AppCompatActivity() {
                 isPolling = true
                 isReconnecting = false
 
-                // 连接成功后自动读取VIN
                 readVIN()
 
                 runOnUiThread {
@@ -617,7 +728,6 @@ class MainActivity : AppCompatActivity() {
             val fileName = "OBD_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.csv"
             val file = File(dir, fileName)
             logWriter = FileWriter(file, true)
-            // 写入表头
             logWriter?.write("时间,转速,涡轮压力,水温,进气温度,空燃比,负荷,节气门,短修,长修,歧管压力,车速,进气流量,点火提前角,马力,扭矩\n")
             logWriter?.flush()
             isLogging = true
@@ -635,7 +745,7 @@ class MainActivity : AppCompatActivity() {
             if (resp.isNotBlank() && !resp.contains("NO DATA")) {
                 val hexBytes = resp.trim().split(" ")
                     .filter { it.matches(Regex("[0-9A-Fa-f]{2}")) }
-                    .drop(2) // 去掉报文头
+                    .drop(2)
                 vinCode = hexBytes.map { it.toInt(16).toChar() }.joinToString("")
                     .filter { it.isLetterOrDigit() }
             }
@@ -702,62 +812,63 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildSideMenu(): ScrollView {
-    val scroll = ScrollView(this).apply {
-        layoutParams = LinearLayout.LayoutParams(
-            120.dp(),
-            LinearLayout.LayoutParams.MATCH_PARENT
-        )
-        setBackgroundColor(Color.parseColor("#1e1e1e"))
-    }
-
-    val menuLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT
-        )
-    }
-
-    val menuItems = listOf(
-        "仪表板" to { showDashboard() },
-        "分屏模式" to { toggleSplitScreen() },
-        "实时数据" to { showRealtime() },
-        "涡轮波形" to { showBoostWave() },
-        "性能测试" to { showPerformanceTest() },
-        "油耗统计" to { showFuelStats() },
-        "故障诊断" to { showFault() },
-        "全车体检" to { startFullScan() },
-        "主动测试" to { startMode6Test() },
-        "冻结帧" to { readFreezeFrame() },
-        "排放检测" to { checkImReady() },
-        "行程统计" to { showTripStats() },
-        "系统拓扑" to { showTopology() },
-        "诊断报告" to { exportDiagnosticReport() },
-        "夜间模式" to { toggleNightMode() },
-        "一键检测" to { startFullScan() }
-    )
-
-    menuItems.forEach { (text, action) ->
-        val btn = TextView(this).apply {
-            this.text = text
-            gravity = Gravity.CENTER
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#7B1FA2"))
+        val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                38.dp()
-            ).apply {
-                bottomMargin = 2.dp()
-            }
-            setOnClickListener { action() }
+                120.dp(),
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(Color.parseColor("#1e1e1e"))
         }
-        menuLayout.addView(btn)
+
+        val menuLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val menuItems = listOf(
+            "仪表板" to { showDashboard() },
+            "分屏模式" to { toggleSplitScreen() },
+            "实时数据" to { showRealtime() },
+            "涡轮波形" to { showBoostWave() },
+            "性能测试" to { showPerformanceTest() },
+            "油耗统计" to { showFuelStats() },
+            "故障诊断" to { showFault() },
+            "全车体检" to { startFullScan() },
+            "主动测试" to { startMode6Test() },
+            "冻结帧" to { readFreezeFrame() },
+            "排放检测" to { checkImReady() },
+            "行程统计" to { showTripStats() },
+            "系统拓扑" to { showTopology() },
+            "诊断报告" to { exportDiagnosticReport() },
+            "夜间模式" to { toggleNightMode() },
+            "一键检测" to { startFullScan() }
+        )
+
+        menuItems.forEach { (text, action) ->
+            val btn = TextView(this).apply {
+                this.text = text
+                gravity = Gravity.CENTER
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#7B1FA2"))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    38.dp()
+                ).apply {
+                    bottomMargin = 2.dp()
+                }
+                setOnClickListener { action() }
+            }
+            menuLayout.addView(btn)
+        }
+
+        scroll.addView(menuLayout)
+        return scroll
     }
 
-    scroll.addView(menuLayout)
-    return scroll
-    }
     private fun buildBottomBar(): LinearLayout {
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -911,19 +1022,15 @@ class MainActivity : AppCompatActivity() {
 
         Thread {
             try {
-                // 1. 故障码
                 sendCommand("03")
                 val dtcResp = readResponse()
 
-                // 2. 冻结帧
                 sendCommand("02")
                 val freezeResp = readResponse()
 
-                // 3. 就绪状态
                 sendCommand("0101")
                 val readyResp = readResponse()
 
-                // 4. 电瓶电压
                 sendCommand("0142")
                 val batResp = readResponse()
 
@@ -1608,7 +1715,7 @@ class MainActivity : AppCompatActivity() {
             val w = width.toFloat()
             val h = height.toFloat()
             val stepX = w / (maxPoints - 1)
-            val maxValue = 255f // 统一归一化到0-255
+            val maxValue = 255f
 
             channels.forEach { channel ->
                 if (channel.values.size < 2) return@forEach
@@ -1764,23 +1871,19 @@ class MainActivity : AppCompatActivity() {
             val speed = dataMap["010D"] ?: 0f
             val maf = dataMap["0110"] ?: 0f
 
-            // 里程与油耗累计
             val speedMs = speed / 3.6f
             tripDistance += speedMs * dt / 1000f
             tripFuelUsed += calcInstantFuel() * dt / 3600f
 
-            // 马力扭矩计算
             currentPower = calcPower(rpm, maf)
             currentTorque = if (rpm > 1000f) currentPower * 9550 / rpm else 0f
 
-            // 行程峰值
             if (rpm > tripMaxRpm) tripMaxRpm = rpm
             if (boost > tripMaxBoost) tripMaxBoost = boost
             if (ect > tripMaxEct) tripMaxEct = ect
             if (dataMap["0104"] ?: 0f > tripMaxLoad) tripMaxLoad = dataMap["0104"] ?: 0f
             if (currentPower > tripMaxPower) tripMaxPower = currentPower
 
-            // 加速测试
             if (speed > 0 && lastSpeed == 0f && !accelTesting) {
                 accelTesting = true
                 accelStartTs = System.currentTimeMillis()
@@ -1801,7 +1904,6 @@ class MainActivity : AppCompatActivity() {
             }
             lastSpeed = speed
 
-            // 爆震检测
             if (lastIgnAdvance > 0 && ignAdv < lastIgnAdvance - WARN_KNOCK_RETARD) {
                 knockRetardCount++
                 if (!warnKnock) {
@@ -1811,17 +1913,14 @@ class MainActivity : AppCompatActivity() {
             }
             lastIgnAdvance = ignAdv
 
-            // 中冷效率
             val ambientTemp = 25f
             val pressureRatio = map / atm
             val idealIat = ambientTemp * pressureRatio.pow(0.286f).toFloat()
             val intercoolerEff = ((idealIat - ambientTemp) - (iat - ambientTemp)) / (idealIat - ambientTemp) * 100f
 
-            // 电瓶评级
             idleVoltage = battery
             batteryRating = getBatteryRating(battery)
 
-            // 仪表板更新 + 告警
             tvRpm.text = "${String.format("%.0f", rpm)}\nrpm"
 
             tvBoost.text = "${String.format("%.1f", boost)}\nbar"
@@ -1857,17 +1956,14 @@ class MainActivity : AppCompatActivity() {
 
             tvBattery.text = "电瓶：${String.format("%.1f", battery)} V"
 
-            // 波形更新
             if (::boostWaveView.isInitialized) {
                 boostWaveView.addValue(0, boost.coerceAtLeast(0f) * 200)
                 boostWaveView.addValue(1, rpm / 30f)
                 boostWaveView.addValue(2, throttle * 2.5f)
             }
 
-            // 实时数据页更新
             updateRealtimePage(boost, intercoolerEff)
 
-            // 涡轮迟滞测试
             if (throttle > 30f && lastThrottle <= 20f && !isLagTesting) {
                 isLagTesting = true
                 boostStartTs = System.currentTimeMillis()
@@ -1913,19 +2009,17 @@ class MainActivity : AppCompatActivity() {
     private fun calcInstantFuel(): Float {
         val rpm = dataMap["010C"] ?: 0f
         val load = dataMap["0104"] ?: 0f
-        // 简化瞬时油耗计算：基于转速和负荷估算
         return ENGINE_DISPLACEMENT * rpm * load / 1000f * 0.08f
     }
 
     private fun calcPower(rpm: Float, maf: Float): Float {
-        // 基于空气流量的马力计算：空气质量*空燃比/燃油密度/时间转换
         if (rpm < 500f) return 0f
         val airMassKgS = maf / 1000f
         val fuelMassKgS = airMassKgS / 14.7f
-        val fuelEnergy = fuelMassKgS * 44000f // 汽油热值
-        val efficiency = 0.25f // 热效率
+        val fuelEnergy = fuelMassKgS * 44000f
+        val efficiency = 0.25f
         val powerKw = fuelEnergy * efficiency
-        return powerKw * 1.36f // KW转公制马力
+        return powerKw * 1.36f
     }
 
     private fun getBatteryRating(volt: Float): String {
@@ -1997,7 +2091,6 @@ class MainActivity : AppCompatActivity() {
                             }
                             sb.append("\n")
 
-                            // 标记故障部件
                             if (code.startsWith("P01")) faultParts.add("氧传感器")
                             if (code.startsWith("P03")) faultParts.add("点火")
                             if (code.startsWith("P04")) faultParts.add("三元")
@@ -2057,6 +2150,9 @@ class MainActivity : AppCompatActivity() {
         disconnect()
         lastConnectedDevice = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        try {
+            stopBluetoothScan()
+        } catch (e: Exception) { }
         try {
             logWriter?.close()
         } catch (e: Exception) { }
