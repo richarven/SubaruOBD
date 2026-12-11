@@ -329,35 +329,180 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ========== 设备列表弹窗 ==========
-    private fun showDeviceListDialog() {
+        // ========== 连接类型选择弹窗（对齐Car Scanner设计） ==========
+    private fun showConnectionTypeDialog() {
+        val types = arrayOf("Wi-Fi", "Bluetooth", "Bluetooth LE (4.0+)")
+        var selectedType = 1 // 默认选中经典蓝牙
+
+        val dialogView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20.dp(), 16.dp(), 20.dp(), 16.dp())
+        }
+
+        val title = TextView(this).apply {
+            text = "选择接通类型："
+            setTextColor(Color.BLACK)
+            textSize = 18f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 12.dp() }
+        }
+
+        // 类型单选列表
+        val typeList = ListView(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_list_item_single_choice,
+                types
+            )
+            choiceMode = ListView.CHOICE_MODE_SINGLE
+            setItemChecked(1, true)
+            onItemClickListener = { _, _, position, _ ->
+                selectedType = position
+            }
+        }
+
+        // 设备选择区域
+        val deviceSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 16.dp() }
+        }
+
+        val deviceLabel = TextView(this).apply {
+            text = "Bluetooth"
+            setTextColor(Color.BLACK)
+            textSize = 16f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 8.dp() }
+        }
+
+        val deviceNameRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val deviceNameTv = TextView(this).apply {
+            text = "设备名称："
+            setTextColor(Color.GRAY)
+            textSize = 14f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val deviceStatusTv = TextView(this).apply {
+            text = "未选中的"
+            setTextColor(Color.parseColor("#1976D2"))
+            textSize = 14f
+        }
+
+        val selectDeviceBtn = TextView(this).apply {
+            text = "点击以选择设备..."
+            setTextColor(Color.parseColor("#1976D2"))
+            textSize = 15f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 8.dp(); bottomMargin = 12.dp() }
+            setOnClickListener {
+                if (selectedType == 1) {
+                    showDeviceListDialog { device ->
+                        try {
+                            deviceNameTv.text = "设备名称：${device.name}"
+                            deviceStatusTv.text = device.address
+                        } catch (e: SecurityException) { }
+                    }
+                } else {
+                    Toast.makeText(this, "当前仅支持经典蓝牙适配器", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        val tipTv = TextView(this).apply {
+            text = "请注意，Bluetooth和Bluetooth LE(4.0)是非常不同的技术！\n您需要选择适配器支持的Bluetooth版本。某些适配器支持Bluetooth和BluetoothLE(4.0)。在这种情况下，建议使用Bluetooth LE(4.0)。"
+            setTextColor(Color.GRAY)
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        deviceNameRow.addView(deviceNameTv)
+        deviceNameRow.addView(deviceStatusTv)
+        deviceSection.addView(deviceLabel)
+        deviceSection.addView(deviceNameRow)
+        deviceSection.addView(selectDeviceBtn)
+        deviceSection.addView(tipTv)
+
+        dialogView.addView(title)
+        dialogView.addView(typeList)
+        dialogView.addView(deviceSection)
+
+        AlertDialog.Builder(this)
+            .setTitle("连通")
+            .setView(dialogView)
+            .setPositiveButton("确定") { _, _ ->
+                // 确认后保持当前连接状态，已选设备自动生效
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+        private fun showDeviceListDialog(onDeviceSelected: (BluetoothDevice) -> Unit = {}) {
         try {
-            val bondedDevices = bluetoothAdapter?.bondedDevices ?: return
-            if (bondedDevices.isEmpty()) {
-                Toast.makeText(this, "没有已配对的蓝牙设备", Toast.LENGTH_SHORT).show()
-                return
+            scannedDevices.clear()
+            val bondedDevices = bluetoothAdapter?.bondedDevices ?: listOf()
+            scannedDevices.addAll(bondedDevices)
+
+            val sortedList = sortDevicesByObdPriority(scannedDevices)
+            val deviceNames = sortedList.map { formatDeviceName(it) }.toMutableList()
+            scanDeviceListAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, deviceNames)
+
+            val listView = ListView(this).apply {
+                adapter = scanDeviceListAdapter
+                onItemClickListener = { _, _, position, _ ->
+                    stopBluetoothScan()
+                    scanDialog.dismiss()
+                    isReconnecting = false
+                    val device = sortedList[position]
+                    onDeviceSelected(device)
+                    connectToDevice(device)
+                }
             }
 
-            val deviceList = bondedDevices.toList()
-            val deviceNames = deviceList.map {
-                try {
-                    "${it.name}\n${it.address}"
-                } catch (e: SecurityException) {
-                    "未知设备\n${it.address}"
-                }
-            }.toTypedArray()
+            val dialogView = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(16.dp(), 8.dp(), 16.dp(), 8.dp())
+                addView(listView, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    400.dp()
+                ))
+            }
 
-            AlertDialog.Builder(this)
+            scanDialog = AlertDialog.Builder(this)
                 .setTitle("选择蓝牙设备")
-                .setItems(deviceNames) { _, which ->
-                    isReconnecting = false
-                    connectToDevice(deviceList[which])
+                .setView(dialogView)
+                .setPositiveButton("重新扫描") { _, _ ->
+                    startBluetoothScan()
                 }
-                .setNegativeButton("取消", null)
+                .setNegativeButton("取消") { _, _ ->
+                    stopBluetoothScan()
+                }
                 .show()
+
+            startBluetoothScan()
+
         } catch (e: SecurityException) {
             Toast.makeText(this, "蓝牙权限不足", Toast.LENGTH_SHORT).show()
         }
     }
+
 
     // ========== 连接指定设备 ==========
     private fun connectToDevice(device: BluetoothDevice) {
@@ -652,7 +797,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(72.dp(), 32.dp())
             setOnClickListener {
                 if (checkBluetoothPermissions() && bluetoothAdapter?.isEnabled == true) {
-                    showDeviceListDialog()
+                    showConnectionTypeDialog()
                 } else {
                     checkBluetoothEnabled()
                 }
