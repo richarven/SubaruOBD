@@ -81,14 +81,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var boostWaveView: MultiWaveView
 
     // ========== 专业功能变量 ==========
-    // 1. VIN车辆识别
     private var vinCode = ""
     private var vehicleModel = "斯巴鲁力狮 2.5GT EJ255"
 
-    // 2. 故障码分级库（严重/一般/提示 + 原因+维修建议）
     data class DtcInfo(
         val desc: String,
-        val level: Int, // 1=严重 2=一般 3=提示
+        val level: Int,
         val causes: List<String>,
         val advice: String
     )
@@ -143,7 +141,6 @@ class MainActivity : AppCompatActivity() {
             "建议测量发电机发电电压和电瓶静态电压")
     )
 
-    // 3. 行程与性能统计
     private var tripMaxRpm = 0f
     private var tripMaxBoost = 0f
     private var tripMaxEct = 0f
@@ -155,49 +152,40 @@ class MainActivity : AppCompatActivity() {
     private var lastSpeed = 0f
     private var lastTime = System.currentTimeMillis()
 
-    // 4. 加速测试
     private var accelTesting = false
     private var accelStartTs = 0L
     private var accel0100 = 0f
     private var accel060 = 0f
 
-    // 5. 爆震监测
     private var lastIgnAdvance = 0f
     private var knockRetardCount = 0
 
-    // 6. 告警与提示音
     private lateinit var toneGenerator: ToneGenerator
     private var warnEct = false
     private var warnBoost = false
     private var warnKnock = false
 
-    // 7. 夜间模式
     private var nightMode = false
 
-    // 8. CSV日志
     private var logWriter: FileWriter? = null
     private val logTimeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.CHINA)
     private var isLogging = false
 
-    // 9. 涡轮迟滞
     private var lastThrottle = 0f
     private var boostStartTs = 0L
     private var lagTestResult = 0f
     private var isLagTesting = false
 
-    // 10. 电瓶健康评估
     private var staticVoltage = 0f
     private var crankingVoltage = 0f
     private var idleVoltage = 0f
     private var batteryRating = "--"
 
-    // 11. 虚拟马力计算（EJ255 2.5L排量标定）
     private val ENGINE_DISPLACEMENT = 2.5f
-    private val VE_BASE = 0.85f // 容积效率基准
+    private val VE_BASE = 0.85f
     private var currentPower = 0f
     private var currentTorque = 0f
 
-    // 12. 拓扑图故障标记
     private var faultParts = mutableSetOf<String>()
 
     private val REQUEST_BLUETOOTH_PERM = 1001
@@ -211,14 +199,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scanDialog: AlertDialog
     private lateinit var scanDeviceListAdapter: ArrayAdapter<String>
 
-    // OBD设备名称过滤关键词
     private val obdNameKeywords = listOf(
         "ELM", "OBD", "OBDII", "OBD-II",
         "VLINKER", "V-LINK", "OBDLINK",
         "ICAR", "KONNWEI", "VIEECAR", "MUCAR"
     )
 
-    // 蓝牙扫描广播接收器
     private val bluetoothReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -239,7 +225,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // 告警阈值
     private val WARN_ECT = 105f
     private val WARN_BOOST = 1.2f
     private val WARN_KNOCK_RETARD = 3f
@@ -366,7 +351,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ========== 连接类型选择弹窗（对齐Car Scanner设计） ==========
+    // ========== 连接类型选择弹窗 ==========
     private fun showConnectionTypeDialog() {
         val types = arrayOf("Wi-Fi", "Bluetooth", "Bluetooth LE (4.0+)")
         var selectedType = 1
@@ -386,7 +371,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = 12.dp() }
         }
 
-        val typeList = ListView(this).apply {
+        val typeList = ListView(this@MainActivity).apply {
             adapter = ArrayAdapter(
                 this@MainActivity,
                 android.R.layout.simple_list_item_single_choice,
@@ -394,7 +379,7 @@ class MainActivity : AppCompatActivity() {
             )
             choiceMode = ListView.CHOICE_MODE_SINGLE
             setItemChecked(1, true)
-            onItemClickListener = { _, _, position, _ ->
+            onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
                 selectedType = position
             }
         }
@@ -453,7 +438,7 @@ class MainActivity : AppCompatActivity() {
                         } catch (e: SecurityException) { }
                     }
                 } else {
-                    Toast.makeText(this, "当前仅支持经典蓝牙适配器", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "当前仅支持经典蓝牙适配器", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -2061,50 +2046,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ========== 故障诊断 ==========
-    private fun startFullScanOld() {
-        showFault()
-        Thread {
-            try {
-                sendCommand("03")
-                val resp = readResponse()
-                runOnUiThread {
-                    if (resp.contains("NO DATA") || resp.isBlank()) {
-                        tvFaultResult.text = "系统正常，无故障码"
-                        faultParts.clear()
-                    } else {
-                        val codes = resp.split(" ").filter { it.matches(Regex("[PBCU][0-9A-F]{4}")) }
-                        val sb = StringBuilder()
-                        sb.append("检测到 ${codes.size} 个故障码：\n\n")
-                        codes.forEach { code ->
-                            val info = dtcDatabase[code]
-                            val levelStr = when(info?.level) {
-                                1 -> "🔴 严重故障"
-                                2 -> "🟡 一般故障"
-                                else -> "🔵 提示性故障"
-                            }
-                            sb.append("$levelStr $code\n")
-                            sb.append("${info?.desc ?: "未知故障"}\n")
-                            if (info != null) {
-                                sb.append("可能原因：\n")
-                                info.causes.forEachIndexed { i, s -> sb.append("  ${i+1}. $s\n") }
-                                sb.append("维修建议：${info.advice}\n")
-                            }
-                            sb.append("\n")
-
-                            if (code.startsWith("P01")) faultParts.add("氧传感器")
-                            if (code.startsWith("P03")) faultParts.add("点火")
-                            if (code.startsWith("P04")) faultParts.add("三元")
-                            if (code.startsWith("P22")) faultParts.add("涡轮")
-                        }
-                        tvFaultResult.text = sb.toString()
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread { tvFaultResult.text = "检测失败" }
-            }
-        }.start()
-    }
-
     private fun clearFaultCodes() {
         AlertDialog.Builder(this)
             .setTitle("确认清除")
