@@ -57,10 +57,7 @@ class MainActivity : AppCompatActivity() {
     private val dataMap = mutableMapOf<String, Float>()
     private lateinit var contentContainer: FrameLayout
     private var splitScreenMode = false
-    // 连接类型弹窗引用，避免嵌套
-    private var currentConnectionDialog: AlertDialog? = null
 
-    // 核心控件
     private lateinit var tvRpm: TextView
     private lateinit var tvBoost: TextView
     private lateinit var tvAfr: TextView
@@ -82,7 +79,6 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var boostWaveView: MultiWaveView
 
-    // ========== 专业功能变量 ==========
     private var vinCode = ""
     private var vehicleModel = "斯巴鲁力狮 2.5GT EJ255"
 
@@ -195,11 +191,11 @@ class MainActivity : AppCompatActivity() {
     private val REQUEST_STORAGE_PERM = 1003
     private val bluetoothAdapter: BluetoothAdapter? by lazy { BluetoothAdapter.getDefaultAdapter() }
 
-    // ========== 蓝牙扫描相关变量 ==========
     private var isScanning = false
     private val scannedDevices = mutableListOf<BluetoothDevice>()
     private lateinit var scanDialog: AlertDialog
     private lateinit var scanDeviceListAdapter: ArrayAdapter<String>
+    private var currentConnectionDialog: AlertDialog? = null
 
     private val obdNameKeywords = listOf(
         "ELM", "OBD", "OBDII", "OBD-II",
@@ -250,7 +246,6 @@ class MainActivity : AppCompatActivity() {
         checkStorageAndInitLog()
     }
 
-    // ========== 权限处理 ==========
     private fun checkBluetoothPermissions(): Boolean {
         val permissions = mutableListOf<String>()
         if (android.os.Build.VERSION.SDK_INT >= 31) {
@@ -313,7 +308,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ========== 蓝牙开关检测 ==========
     private fun checkBluetoothEnabled() {
         if (bluetoothAdapter == null) {
             tvElmStatus.text = "ELM：设备不支持"
@@ -339,7 +333,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ========== 自动连接ELM ==========
     private fun autoConnectElm() {
         try {
             val device = bluetoothAdapter?.bondedDevices?.firstOrNull { isObdDevice(it) }
@@ -353,7 +346,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ========== 连接类型选择弹窗 ==========
     private fun showConnectionTypeDialog() {
         val types = arrayOf("Wi-Fi", "Bluetooth", "Bluetooth LE (4.0+)")
         var selectedType = 1
@@ -431,17 +423,15 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = 8.dp(); bottomMargin = 12.dp() }
-                        setOnClickListener {
+            setOnClickListener {
                 if (selectedType != 1) {
                     Toast.makeText(this@MainActivity, "当前仅支持经典蓝牙适配器", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                // 先关闭当前弹窗，避免嵌套冲突
                 currentConnectionDialog?.dismiss()
                 currentConnectionDialog = null
-                
+
                 try {
-                    // 选中设备后直接发起连接，不回跳弹窗
                     showDeviceListDialog { device ->
                         connectToDevice(device)
                     }
@@ -449,6 +439,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, "打开设备列表失败", Toast.LENGTH_SHORT).show()
                 }
             }
+        }
 
         val tipTv = TextView(this).apply {
             text = "请注意，Bluetooth和Bluetooth LE(4.0)是非常不同的技术！\n您需要选择适配器支持的Bluetooth版本。某些适配器支持Bluetooth和BluetoothLE(4.0)。在这种情况下，建议使用Bluetooth LE(4.0)。"
@@ -471,15 +462,14 @@ class MainActivity : AppCompatActivity() {
         dialogView.addView(typeList)
         dialogView.addView(deviceSection)
 
-        AlertDialog.Builder(this)
+        currentConnectionDialog = AlertDialog.Builder(this)
             .setTitle("连通")
             .setView(dialogView)
             .setPositiveButton("确定") { _, _ -> }
-            .setNegativeButton("取消", null)
+            .setNegativeButton("取消") { _, _ -> }
             .show()
     }
 
-    // ========== 设备列表弹窗 ==========
     private fun showDeviceListDialog(onDeviceSelected: (BluetoothDevice) -> Unit = {}) {
         try {
             scannedDevices.clear()
@@ -496,9 +486,10 @@ class MainActivity : AppCompatActivity() {
                     stopBluetoothScan()
                     scanDialog.dismiss()
                     isReconnecting = false
-                    val device = sortedList[position]
-                    onDeviceSelected(device)
-                    connectToDevice(device)
+                    if (position in sortedList.indices) {
+                        val device = sortedList[position]
+                        onDeviceSelected(device)
+                    }
                 }
             }
 
@@ -517,54 +508,74 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("重新扫描") { _, _ ->
                     startBluetoothScan()
                 }
-                 .setNegativeButton("取消") { _, _ ->
+                .setNegativeButton("取消") { _, _ ->
                     stopBluetoothScan()
                     scanDialog.dismiss()
-                    // 取消才回到连接类型页
                     showConnectionTypeDialog()
                 }
+                .show()
 
+            startBluetoothScan()
+
+        } catch (e: SecurityException) {
+            Toast.makeText(this, "蓝牙权限不足", Toast.LENGTH_SHORT).show()
+        }
     }
 
-    // ========== 蓝牙扫描核心函数 ==========
     private fun startBluetoothScan() {
-        if (bluetoothAdapter?.isEnabled != true) return
+        if (bluetoothAdapter?.isEnabled != true) {
+            Toast.makeText(this, "请先打开蓝牙", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (isScanning) return
 
         try {
-            bluetoothAdapter?.cancelDiscovery()
-            scannedDevices.clear()
+            try { bluetoothAdapter?.cancelDiscovery() } catch (e: Exception) { }
 
-            bluetoothAdapter?.bondedDevices?.let { scannedDevices.addAll(it) }
+            scannedDevices.clear()
+            try {
+                bluetoothAdapter?.bondedDevices?.let { scannedDevices.addAll(it) }
+            } catch (e: SecurityException) { }
             refreshSortedDeviceList()
 
-            val filter = IntentFilter().apply {
-                addAction(BluetoothDevice.ACTION_FOUND)
-                addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
-            }
-            registerReceiver(bluetoothReceiver, filter)
+            try {
+                val filter = IntentFilter().apply {
+                    addAction(BluetoothDevice.ACTION_FOUND)
+                    addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+                }
+                registerReceiver(bluetoothReceiver, filter)
+            } catch (e: Exception) { }
 
             isScanning = true
             bluetoothAdapter?.startDiscovery()
             Toast.makeText(this, "正在扫描蓝牙设备...", Toast.LENGTH_SHORT).show()
 
             Thread {
-                Thread.sleep(12000)
-                if (isScanning) stopBluetoothScan()
+                try {
+                    Thread.sleep(12000)
+                    if (isScanning) stopBluetoothScan()
+                } catch (e: Exception) { }
             }.start()
 
         } catch (e: SecurityException) {
-            Toast.makeText(this, "位置权限不足，无法扫描", Toast.LENGTH_SHORT).show()
+            isScanning = false
+            Toast.makeText(this, "位置权限不足，无法扫描新设备\n已显示已配对设备", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            isScanning = false
+            Toast.makeText(this, "扫描启动失败", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun stopBluetoothScan() {
         try {
-            if (isScanning) {
-                bluetoothAdapter?.cancelDiscovery()
+            if (isScanning && bluetoothAdapter != null) {
+                try { bluetoothAdapter?.cancelDiscovery() } catch (e: Exception) { }
                 isScanning = false
             }
-            unregisterReceiver(bluetoothReceiver)
+            try {
+                unregisterReceiver(bluetoothReceiver)
+            } catch (e: IllegalArgumentException) {
+            } catch (e: Exception) { }
         } catch (e: Exception) { }
     }
 
@@ -605,8 +616,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ========== 连接指定设备 ==========
-        private fun connectToDevice(device: BluetoothDevice) {
+    private fun connectToDevice(device: BluetoothDevice) {
         disconnect()
         lastConnectedDevice = device
         tvElmStatus.text = "ELM：连接中..."
@@ -614,16 +624,13 @@ class MainActivity : AppCompatActivity() {
         Thread {
             var socket: BluetoothSocket? = null
             try {
-                // 标准SPP连接
                 socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-                // 连接超时控制，最多等5秒，避免一直阻塞卡死
                 socket.connect()
-                
+
                 bluetoothSocket = socket
                 inputStream = socket.inputStream
                 outputStream = socket.outputStream
 
-                // 初始化ELM
                 sendCommand("ATZ")
                 Thread.sleep(500)
                 sendCommand("ATE0")
@@ -647,22 +654,22 @@ class MainActivity : AppCompatActivity() {
                 startPolling()
 
             } catch (e: Exception) {
-                // 所有异常全捕获，绝对不闪退不卡死
-                try { socket?.close() } catch (ex: Exception) { }
+                try {
+                    socket?.close()
+                } catch (ex: Exception) {
+                }
                 bluetoothSocket = null
-                
+
                 runOnUiThread {
                     tvElmStatus.text = "ELM：连接失败"
                     tvEcuStatus.text = "ECU：未连接"
-                    Toast.makeText(this@MainActivity, "连接失败：${e.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "连接失败", Toast.LENGTH_SHORT).show()
                 }
                 startReconnectLoop()
             }
         }.start()
     }
 
-
-    // ========== 自动重连 ==========
     private fun startReconnectLoop() {
         if (isReconnecting || lastConnectedDevice == null) return
         isReconnecting = true
@@ -678,10 +685,11 @@ class MainActivity : AppCompatActivity() {
 
                     runOnUiThread { tvElmStatus.text = "ELM：重连中(${retryCount + 1})..." }
 
-                    bluetoothSocket = lastConnectedDevice!!.createRfcommSocketToServiceRecord(SPP_UUID)
-                    bluetoothSocket?.connect()
-                    inputStream = bluetoothSocket?.inputStream
-                    outputStream = bluetoothSocket?.outputStream
+                    val socket = lastConnectedDevice!!.createRfcommSocketToServiceRecord(SPP_UUID)
+                    socket.connect()
+                    bluetoothSocket = socket
+                    inputStream = socket.inputStream
+                    outputStream = socket.outputStream
 
                     sendCommand("ATZ")
                     Thread.sleep(500)
@@ -718,7 +726,6 @@ class MainActivity : AppCompatActivity() {
         outputStream = null
     }
 
-    // ========== CSV日志初始化 ==========
     private fun initCsvLog() {
         try {
             val dir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
@@ -734,7 +741,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ========== VIN读取 ==========
     private fun readVIN() {
         try {
             sendCommand("0902")
@@ -750,7 +756,6 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) { }
     }
 
-    // ========== UI主框架 ==========
     private fun buildMainUI(): LinearLayout {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -920,7 +925,6 @@ class MainActivity : AppCompatActivity() {
         return bottomBar
     }
 
-    // ========== 分屏模式 ==========
     private fun toggleSplitScreen() {
         splitScreenMode = !splitScreenMode
         if (splitScreenMode) {
@@ -951,7 +955,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ========== 页面切换 ==========
     private fun showDashboard() {
         splitScreenMode = false
         contentContainer.removeAllViews()
@@ -1013,7 +1016,6 @@ class MainActivity : AppCompatActivity() {
         contentContainer.addView(page)
     }
 
-    // ========== 全车体检 ==========
     private fun startFullScan() {
         showFault()
         tvFaultResult.text = "全车体检中...\n\n正在扫描故障码、冻结帧、就绪状态、监测数据..."
@@ -1079,7 +1081,6 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    // ========== Mode 06 主动监测 ==========
     private fun startMode6Test() {
         splitScreenMode = false
         contentContainer.removeAllViews()
@@ -1155,7 +1156,6 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    // ========== 冻结帧 ==========
     private fun readFreezeFrame() {
         splitScreenMode = false
         contentContainer.removeAllViews()
@@ -1204,7 +1204,6 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    // ========== 排放就绪检测 ==========
     private fun checkImReady() {
         splitScreenMode = false
         contentContainer.removeAllViews()
@@ -1253,7 +1252,6 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    // ========== 性能测试页面 ==========
     private fun showPerformanceTest() {
         splitScreenMode = false
         contentContainer.removeAllViews()
@@ -1312,7 +1310,6 @@ class MainActivity : AppCompatActivity() {
         contentContainer.addView(container)
     }
 
-    // ========== 油耗统计 ==========
     private fun showFuelStats() {
         splitScreenMode = false
         contentContainer.removeAllViews()
@@ -1365,7 +1362,6 @@ class MainActivity : AppCompatActivity() {
         contentContainer.addView(container)
     }
 
-    // ========== 系统拓扑图 ==========
     private fun showTopology() {
         splitScreenMode = false
         contentContainer.removeAllViews()
@@ -1430,7 +1426,6 @@ class MainActivity : AppCompatActivity() {
         contentContainer.addView(scroll)
     }
 
-    // ========== 导出诊断报告 ==========
     private fun exportDiagnosticReport() {
         Thread {
             try {
@@ -1493,7 +1488,6 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    // ========== 行程统计 ==========
     private fun showTripStats() {
         splitScreenMode = false
         contentContainer.removeAllViews()
@@ -1549,7 +1543,6 @@ class MainActivity : AppCompatActivity() {
         contentContainer.addView(container)
     }
 
-    // ========== 夜间模式 ==========
     private fun toggleNightMode() {
         nightMode = !nightMode
         val bgColor = if (nightMode) Color.BLACK else Color.parseColor("#121212")
@@ -1557,7 +1550,6 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, if (nightMode) "夜间模式已开启" else "夜间模式已关闭", Toast.LENGTH_SHORT).show()
     }
 
-    // ========== 实时数据页面 ==========
     private fun buildRealtimePage(): View {
         val scrollView = ScrollView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -1628,7 +1620,6 @@ class MainActivity : AppCompatActivity() {
         return scrollView
     }
 
-    // ========== 仪表板页面 ==========
     private fun buildDashboardPage(): View {
         val mainLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1675,7 +1666,6 @@ class MainActivity : AppCompatActivity() {
         return mainLayout
     }
 
-    // ========== 多参数波形自定义View ==========
     inner class MultiWaveView(context: android.content.Context) : View(context) {
         private val channels = mutableListOf<WaveChannel>()
         private val maxPoints = 200
@@ -1733,7 +1723,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ========== 辅助构建方法 ==========
     private fun buildRow(): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1776,7 +1765,6 @@ class MainActivity : AppCompatActivity() {
         return (this * density).toInt()
     }
 
-    // ========== 数据轮询 ==========
     private fun startPolling() {
         val cmds = listOf(
             "010C", "010B", "0105", "010F",
@@ -1854,7 +1842,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ========== 统一更新所有UI ==========
     private fun updateAllUI(dt: Float) {
         try {
             val rpm = dataMap["010C"] ?: 0f
@@ -2003,7 +1990,6 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) { }
     }
 
-    // ========== 辅助计算 ==========
     private fun calcInstantFuel(): Float {
         val rpm = dataMap["010C"] ?: 0f
         val load = dataMap["0104"] ?: 0f
@@ -2030,7 +2016,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ========== CSV日志写入 ==========
     private fun writeCsvLog() {
         if (!isLogging || logWriter == null) return
         try {
@@ -2058,7 +2043,6 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) { }
     }
 
-    // ========== 故障诊断 ==========
     private fun clearFaultCodes() {
         AlertDialog.Builder(this)
             .setTitle("确认清除")
@@ -2083,7 +2067,6 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // ========== 涡轮冷却提示 ==========
     private fun showTurboCoolTip() {
         if (tripMaxBoost > 0.5f) {
             AlertDialog.Builder(this)
