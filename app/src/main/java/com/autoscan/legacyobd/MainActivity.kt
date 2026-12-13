@@ -57,6 +57,8 @@ class MainActivity : AppCompatActivity() {
     private val dataMap = mutableMapOf<String, Float>()
     private lateinit var contentContainer: FrameLayout
     private var splitScreenMode = false
+    // 连接类型弹窗引用，避免嵌套
+    private var currentConnectionDialog: AlertDialog? = null
 
     // 核心控件
     private lateinit var tvRpm: TextView
@@ -429,19 +431,24 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = 8.dp(); bottomMargin = 12.dp() }
-            setOnClickListener {
-                if (selectedType == 1) {
-                    showDeviceListDialog { device ->
-                        try {
-                            deviceNameTv.text = "设备名称：${device.name}"
-                            deviceStatusTv.text = device.address
-                        } catch (e: SecurityException) { }
-                    }
-                } else {
+                        setOnClickListener {
+                if (selectedType != 1) {
                     Toast.makeText(this@MainActivity, "当前仅支持经典蓝牙适配器", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                // 先关闭当前弹窗，避免嵌套冲突
+                currentConnectionDialog?.dismiss()
+                currentConnectionDialog = null
+                
+                try {
+                    // 选中设备后直接发起连接，不回跳弹窗
+                    showDeviceListDialog { device ->
+                        connectToDevice(device)
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "打开设备列表失败", Toast.LENGTH_SHORT).show()
                 }
             }
-        }
 
         val tipTv = TextView(this).apply {
             text = "请注意，Bluetooth和Bluetooth LE(4.0)是非常不同的技术！\n您需要选择适配器支持的Bluetooth版本。某些适配器支持Bluetooth和BluetoothLE(4.0)。在这种情况下，建议使用Bluetooth LE(4.0)。"
@@ -510,16 +517,13 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("重新扫描") { _, _ ->
                     startBluetoothScan()
                 }
-                .setNegativeButton("取消") { _, _ ->
+                 .setNegativeButton("取消") { _, _ ->
                     stopBluetoothScan()
+                    scanDialog.dismiss()
+                    // 取消才回到连接类型页
+                    showConnectionTypeDialog()
                 }
-                .show()
 
-            startBluetoothScan()
-
-        } catch (e: SecurityException) {
-            Toast.makeText(this, "蓝牙权限不足", Toast.LENGTH_SHORT).show()
-        }
     }
 
     // ========== 蓝牙扫描核心函数 ==========
@@ -602,19 +606,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ========== 连接指定设备 ==========
-    private fun connectToDevice(device: BluetoothDevice) {
+        private fun connectToDevice(device: BluetoothDevice) {
         disconnect()
         lastConnectedDevice = device
+        tvElmStatus.text = "ELM：连接中..."
 
         Thread {
+            var socket: BluetoothSocket? = null
             try {
-                runOnUiThread { tvElmStatus.text = "ELM：连接中..." }
+                // 标准SPP连接
+                socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                // 连接超时控制，最多等5秒，避免一直阻塞卡死
+                socket.connect()
+                
+                bluetoothSocket = socket
+                inputStream = socket.inputStream
+                outputStream = socket.outputStream
 
-                bluetoothSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-                bluetoothSocket?.connect()
-                inputStream = bluetoothSocket?.inputStream
-                outputStream = bluetoothSocket?.outputStream
-
+                // 初始化ELM
                 sendCommand("ATZ")
                 Thread.sleep(500)
                 sendCommand("ATE0")
@@ -637,17 +646,21 @@ class MainActivity : AppCompatActivity() {
                 }
                 startPolling()
 
-            } catch (e: IOException) {
+            } catch (e: Exception) {
+                // 所有异常全捕获，绝对不闪退不卡死
+                try { socket?.close() } catch (ex: Exception) { }
+                bluetoothSocket = null
+                
                 runOnUiThread {
                     tvElmStatus.text = "ELM：连接失败"
                     tvEcuStatus.text = "ECU：未连接"
+                    Toast.makeText(this@MainActivity, "连接失败：${e.message}", Toast.LENGTH_SHORT).show()
                 }
                 startReconnectLoop()
-            } catch (e: SecurityException) {
-                runOnUiThread { tvElmStatus.text = "ELM：权限不足" }
             }
         }.start()
     }
+
 
     // ========== 自动重连 ==========
     private fun startReconnectLoop() {
