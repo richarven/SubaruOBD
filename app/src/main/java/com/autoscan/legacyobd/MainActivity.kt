@@ -470,26 +470,40 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showDeviceListDialog(onDeviceSelected: (BluetoothDevice) -> Unit = {}) {
+        private fun showDeviceListDialog(onDeviceSelected: (BluetoothDevice) -> Unit = {}) {
         try {
             scannedDevices.clear()
             val bondedDevices = bluetoothAdapter?.bondedDevices ?: listOf()
             scannedDevices.addAll(bondedDevices)
 
-            val sortedList = sortDevicesByObdPriority(scannedDevices)
-            val deviceNames = sortedList.map { formatDeviceName(it) }.toMutableList()
+            // 初始排序
+            val initialList = sortDevicesByObdPriority(scannedDevices)
+            val deviceNames = initialList.map { formatDeviceName(it) }.toMutableList()
             scanDeviceListAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, deviceNames)
 
             val listView = ListView(this).apply {
                 adapter = scanDeviceListAdapter
                 onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
+                    // 关键修复：点击时实时获取当前排序后的列表，不用初始静态变量
+                    val currentList = sortDevicesByObdPriority(scannedDevices)
+                    if (position !in currentList.indices) {
+                        Toast.makeText(this@MainActivity, "设备无效，请重新扫描", Toast.LENGTH_SHORT).show()
+                        return@OnItemClickListener
+                    }
+
+                    val device = currentList[position]
                     stopBluetoothScan()
                     scanDialog.dismiss()
                     isReconnecting = false
-                    if (position in sortedList.indices) {
-                        val device = sortedList[position]
-                        onDeviceSelected(device)
-                    }
+
+                    // 停止扫描后延迟300ms再连接，避免蓝牙芯片被扫描占用导致连接失败
+                    Thread {
+                        Thread.sleep(300)
+                        runOnUiThread {
+                            onDeviceSelected(device)
+                            connectToDevice(device)
+                        }
+                    }.start()
                 }
             }
 
@@ -521,6 +535,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "蓝牙权限不足", Toast.LENGTH_SHORT).show()
         }
     }
+
 
     private fun startBluetoothScan() {
         if (bluetoothAdapter?.isEnabled != true) {
@@ -616,54 +631,104 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun connectToDevice(device: BluetoothDevice) {
+        private fun connectToDevice(device: BluetoothDevice) {
         disconnect()
         lastConnectedDevice = device
+        // 点击后立刻更新状态，杜绝“点了没反应”
         tvElmStatus.text = "ELM：连接中..."
 
         Thread {
             var socket: BluetoothSocket? = null
+            var connectSuccess = false
+            var errorMsg = "连接失败"
+
             try {
-                socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-                socket.connect()
+                // 先检查设备配对状态
+                if (device.bondState != BluetoothDevice.BOND_BONDED) {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "请先在系统蓝牙中配对该设备", Toast.LENGTH_LONG).show()
+                    }
+                    throw IOException("设备未配对")
+                }
+
+                // 方案1：标准SPP UUID连接
+                try {
+                    socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                } catch (e: Exception) {
+                    errorMsg = "创建通道失败"
+                }
+
+                // 方案2：反射兜底，兼容所有小众ELM327适配器
+                if (socket == null) {
+                    try {
+                        val method = device.javaClass.getMethod(
+                            "createRfcommSocket",
+                            Int::class.javaPrimitiveType
+                        )
+                        socket = method.invoke(device, 1) as BluetoothSocket
+                    } catch (e: Exception) {
+                        errorMsg = "无法创建连接通道"
+                    }
+                }
+
+                if (socket == null) {
+                    throw IOException(errorMsg)
+                }
+
+                // 5秒超时连接
+                val connectJob = Thread {
+                    try {
+                        socket.connect()
+                    } catch (e: Exception) {
+                        errorMsg = e.message ?: "连接被拒绝"
+                    }
+                }
+                connectJob.start()
+                connectJob.join(5000)
+
+                if (!socket.isConnected) {
+                    try { socket.close() } catch (e: Exception) { }
+                    throw IOException("连接超时，请检查设备是否通电")
+                }
 
                 bluetoothSocket = socket
                 inputStream = socket.inputStream
                 outputStream = socket.outputStream
 
+                // ELM327初始化
                 sendCommand("ATZ")
-                Thread.sleep(500)
+                Thread.sleep(600)
                 sendCommand("ATE0")
-                Thread.sleep(200)
+                Thread.sleep(250)
                 sendCommand("ATL0")
                 Thread.sleep(200)
                 sendCommand("ATS0")
                 Thread.sleep(200)
                 sendCommand("ATSP0")
-                Thread.sleep(200)
+                Thread.sleep(250)
 
                 isPolling = true
                 isReconnecting = false
+                connectSuccess = true
 
                 readVIN()
 
                 runOnUiThread {
                     tvElmStatus.text = "ELM：已连接"
                     tvEcuStatus.text = "ECU：已连接"
+                    Toast.makeText(this@MainActivity, "连接成功", Toast.LENGTH_SHORT).show()
                 }
                 startPolling()
 
             } catch (e: Exception) {
-                try {
-                    socket?.close()
-                } catch (ex: Exception) {
-                }
+                try { socket?.close() } catch (ex: Exception) { }
                 bluetoothSocket = null
+                val finalMsg = if (e.message.isNullOrBlank()) errorMsg else e.message!!
 
                 runOnUiThread {
                     tvElmStatus.text = "ELM：连接失败"
                     tvEcuStatus.text = "ECU：未连接"
-                    Toast.makeText(this@MainActivity, "连接失败", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, finalMsg, Toast.LENGTH_LONG).show()
                 }
                 startReconnectLoop()
             }
