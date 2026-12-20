@@ -1450,6 +1450,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(16.dp(), 16.dp(), 16.dp(), 16.dp())
         }
+
         val title = TextView(this).apply {
             text = "动力系统拓扑图"
             setTextColor(Color.WHITE)
@@ -1924,3 +1925,149 @@ class MainActivity : AppCompatActivity() {
     private fun updateAllUI(dt: Float) {
         try {
             val rpm = dataMap["010C"] ?: 0f
+            val map = dataMap["010B"] ?: 0f
+            val atm = dataMap["0133"] ?: 101.3f
+            val boost = (map - atm) / 100f
+            val ect = dataMap["0105"] ?: 0f
+            val iat = dataMap["010F"] ?: 0f
+            val battery = dataMap["0142"] ?: 0f
+            val ignAdv = dataMap["010E"] ?: 0f
+            val throttle = dataMap["0111"] ?: 0f
+            val speed = dataMap["010D"] ?: 0f
+            val maf = dataMap["0110"] ?: 0f
+
+            val speedMs = speed / 3.6f
+            tripDistance += speedMs * dt / 1000f
+            tripFuelUsed += calcInstantFuel() * dt / 3600f
+
+            currentPower = calcPower(rpm, maf)
+            currentTorque = if (rpm > 1000f) currentPower * 9550 / rpm else 0f
+
+            if (rpm > tripMaxRpm) tripMaxRpm = rpm
+            if (boost > tripMaxBoost) tripMaxBoost = boost
+            if (ect > tripMaxEct) tripMaxEct = ect
+            if (dataMap["0104"] ?: 0f > tripMaxLoad) tripMaxLoad = dataMap["0104"] ?: 0f
+            if (currentPower > tripMaxPower) tripMaxPower = currentPower
+
+            if (speed > 0 && lastSpeed == 0f && !accelTesting) {
+                accelTesting = true
+                accelStartTs = System.currentTimeMillis()
+            }
+            if (accelTesting) {
+                if (speed >= 60 && accel060 == 0f) {
+                    accel060 = (System.currentTimeMillis() - accelStartTs) / 1000f
+                }
+                if (speed >= 100 && accel0100 == 0f) {
+                    accel0100 = (System.currentTimeMillis() - accelStartTs) / 1000f
+                    accelTesting = false
+                }
+            }
+            if (speed == 0f) {
+                accelTesting = false
+                accel060 = 0f
+                accel0100 = 0f
+            }
+            lastSpeed = speed
+
+            if (lastIgnAdvance > 0 && ignAdv < lastIgnAdvance - WARN_KNOCK_RETARD) {
+                knockRetardCount++
+                if (!warnKnock) {
+                    warnKnock = true
+                    toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 200)
+                }
+            }
+            lastIgnAdvance = ignAdv
+
+            val ambientTemp = 25f
+            val pressureRatio = map / atm
+            val idealIat = ambientTemp * pressureRatio.pow(0.286f).toFloat()
+            val intercoolerEff = ((idealIat - ambientTemp) - (iat - ambientTemp)) / (idealIat - ambientTemp) * 100f
+
+            idleVoltage = battery
+            batteryRating = getBatteryRating(battery)
+
+            tvRpm.text = "${String.format("%.0f", rpm)}\nrpm"
+
+            tvBoost.text = "${String.format("%.1f", boost)}\nbar"
+            val boostColor = if (boost >= WARN_BOOST) Color.RED else Color.parseColor("#FF9800")
+            tvBoost.setTextColor(boostColor)
+            if (boost >= WARN_BOOST && !warnBoost) {
+                warnBoost = true
+                toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 300)
+            } else if (boost < WARN_BOOST - 0.1f) {
+                warnBoost = false
+            }
+
+            tvAfr.text = "${String.format("%.1f", dataMap["0134"] ?: 14.7f)}\n空燃比"
+
+            tvEct.text = "${String.format("%.0f", ect)}\n℃水温"
+            val ectColor = if (ect >= WARN_ECT) Color.RED else Color.parseColor("#4CAF50")
+            tvEct.setTextColor(ectColor)
+            if (ect >= WARN_ECT && !warnEct) {
+                warnEct = true
+                toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 500)
+            } else if (ect < WARN_ECT - 2f) {
+                warnEct = false
+            }
+
+            tvIat.text = "${String.format("%.0f", iat)}\n℃进气"
+            tvLoad.text = "${String.format("%.0f", dataMap["0104"] ?: 0f)}\n%负荷"
+            tvThrottle.text = "${String.format("%.0f", throttle)}\n%节气门"
+            tvStft.text = "${String.format("%.1f", dataMap["0106"] ?: 0f)}\n%短修"
+            tvMap.text = "${String.format("%.0f", map)}\nkPa歧管"
+            tvSpeed.text = "${String.format("%.0f", speed)}\nkm/h"
+            tvMaf.text = "${String.format("%.1f", maf)}\ng/s进气"
+            tvLtft.text = "${String.format("%.1f", dataMap["0107"] ?: 0f)}\n%长修"
+
+            tvBattery.text = "电瓶：${String.format("%.1f", battery)} V"
+
+            if (::boostWaveView.isInitialized) {
+                boostWaveView.addValue(0, boost.coerceAtLeast(0f) * 200)
+                boostWaveView.addValue(1, rpm / 30f)
+                boostWaveView.addValue(2, throttle * 2.5f)
+            }
+
+            updateRealtimePage(boost, intercoolerEff)
+
+            if (throttle > 30f && lastThrottle <= 20f && !isLagTesting) {
+                isLagTesting = true
+                boostStartTs = System.currentTimeMillis()
+            }
+            if (isLagTesting && boost >= 0.5f) {
+                lagTestResult = (System.currentTimeMillis() - boostStartTs) / 1000f
+                isLagTesting = false
+            }
+            lastThrottle = throttle
+
+        } catch (e: Exception) { }
+    }
+
+    private fun updateRealtimePage(boost: Float, intercoolerEff: Float) {
+        try {
+            val map2 = mapOf(
+                "rt_010C" to "${String.format("%.0f", dataMap["010C"] ?: 0f)} rpm",
+                "rt_BOOST" to "${String.format("%.2f", boost)} bar",
+                "rt_0105" to "${String.format("%.0f", dataMap["0105"] ?: 0f)} ℃",
+                "rt_010F" to "${String.format("%.0f", dataMap["010F"] ?: 0f)} ℃",
+                "rt_0104" to "${String.format("%.1f", dataMap["0104"] ?: 0f)} %",
+                "rt_0111" to "${String.format("%.1f", dataMap["0111"] ?: 0f)} %",
+                "rt_0106" to "${String.format("%.1f", dataMap["0106"] ?: 0f)} %",
+                "rt_0107" to "${String.format("%.1f", dataMap["0107"] ?: 0f)} %",
+                "rt_010B" to "${String.format("%.0f", dataMap["010B"] ?: 0f)} kPa",
+                "rt_010D" to "${String.format("%.0f", dataMap["010D"] ?: 0f)} km/h",
+                "rt_0110" to "${String.format("%.2f", dataMap["0110"] ?: 0f)} g/s",
+                "rt_0134" to String.format("%.2f", dataMap["0134"] ?: 14.7f),
+                "rt_010E" to "${String.format("%.1f", dataMap["010E"] ?: 0f)} °",
+                "rt_EFF" to "${String.format("%.0f", intercoolerEff.coerceIn(0f, 100f))} %",
+                "rt_POWER" to "${String.format("%.0f", currentPower)} PS",
+                "rt_TORQUE" to "${String.format("%.0f", currentTorque)} N·m",
+                "rt_0142" to "${String.format("%.2f", dataMap["0142"] ?: 0f)} V"
+            )
+
+            map2.forEach { (tag, value) ->
+                contentContainer.findViewWithTag<TextView>(tag)?.text = value
+            }
+        } catch (e: Exception) { }
+    }
+
+    private fun calc
