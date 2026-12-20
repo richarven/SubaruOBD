@@ -174,13 +174,10 @@ class MainActivity : AppCompatActivity() {
     private var lagTestResult = 0f
     private var isLagTesting = false
 
-    private var staticVoltage = 0f
-    private var crankingVoltage = 0f
     private var idleVoltage = 0f
     private var batteryRating = "--"
 
     private val ENGINE_DISPLACEMENT = 2.5f
-    private val VE_BASE = 0.85f
     private var currentPower = 0f
     private var currentTorque = 0f
 
@@ -569,7 +566,6 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "蓝牙权限不足", Toast.LENGTH_SHORT).show()
         }
     }
-
 
     private fun startBluetoothScan() {
         if (bluetoothAdapter?.isEnabled != true) {
@@ -1454,7 +1450,6 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(16.dp(), 16.dp(), 16.dp(), 16.dp())
         }
-
         val title = TextView(this).apply {
             text = "动力系统拓扑图"
             setTextColor(Color.WHITE)
@@ -1685,4 +1680,100 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val valueTv = TextView(this).apply {
-                text =
+                text = "-- $unit"
+                setTextColor(Color.parseColor("#FF9800"))
+                textSize = 16f
+                gravity = Gravity.END
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                tag = "rt_$key"
+            }
+            row.addView(labelTv)
+            row.addView(valueTv)
+            container.addView(row)
+        }
+
+        scrollView.addView(container)
+        return scrollView
+    }
+
+    private fun buildDashboardPage(): View {
+        val mainLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(4.dp(), 4.dp(), 4.dp(), 4.dp())
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val row1 = buildRow()
+        tvRpm = buildItem("0\nrpm", "#ffffff", 22)
+        tvBoost = buildItem("0.0\nbar", "#FF9800", 22)
+        tvAfr = buildItem("0.0\n空燃比", "#ffffff", 22)
+        tvEct = buildItem("0\n℃水温", "#4CAF50", 22)
+        row1.addView(tvRpm, buildItemParam())
+        row1.addView(tvBoost, buildItemParam())
+        row1.addView(tvAfr, buildItemParam())
+        row1.addView(tvEct, buildItemParam())
+
+        val row2 = buildRow()
+        tvIat = buildItem("0\n℃进气", "#ffffff", 18)
+        tvLoad = buildItem("0\n%负荷", "#ffffff", 18)
+        tvThrottle = buildItem("0\n%节气门", "#ffffff", 18)
+        tvStft = buildItem("0.0\n%短修", "#ffffff", 18)
+        row2.addView(tvIat, buildItemParam())
+        row2.addView(tvLoad, buildItemParam())
+        row2.addView(tvThrottle, buildItemParam())
+        row2.addView(tvStft, buildItemParam())
+
+        val row3 = buildRow()
+        tvMap = buildItem("0\nkPa歧管", "#ffffff", 18)
+        tvSpeed = buildItem("0\nkm/h", "#ffffff", 18)
+        tvMaf = buildItem("0.0\ng/s进气", "#ffffff", 18)
+        tvLtft = buildItem("0.0\n%长修", "#ffffff", 18)
+        row3.addView(tvMap, buildItemParam())
+        row3.addView(tvSpeed, buildItemParam())
+        row3.addView(tvMaf, buildItemParam())
+        row3.addView(tvLtft, buildItemParam())
+
+        mainLayout.addView(row1, buildRowParam())
+        mainLayout.addView(row2, buildRowParam())
+        mainLayout.addView(row3, buildRowParam())
+        return mainLayout
+    }
+
+    inner class MultiWaveView(context: android.content.Context) : View(context) {
+        private val channels = mutableListOf<WaveChannel>()
+        private val maxPoints = 200
+
+        inner class WaveChannel(val name: String, val color: Int) {
+            val values = LinkedBlockingQueue<Float>(maxPoints)
+            val paint = Paint().apply {
+                this.color = color
+                strokeWidth = 2f
+                style = Paint.Style.STROKE
+                isAntiAlias = true
+            }
+
+            fun addValue(value: Float) {
+                if (values.size >= maxPoints) values.poll()
+                values.offer(value)
+            }
+        }
+
+        fun addChannel(name: String, color: Int) {
+            channels.add(WaveChannel(name, color))
+        }
+
+        fun addValue(index: Int, value: Float) {
+            if (index in channels.indices) {
+                channels[index].addValue(value)
+                postInvalidate()
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas
