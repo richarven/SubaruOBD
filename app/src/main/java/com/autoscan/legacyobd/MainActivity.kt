@@ -672,18 +672,15 @@ class MainActivity : AppCompatActivity() {
 
         Thread {
             var socket: BluetoothSocket? = null
-            var connectSuccess = false
             var errorMsg = "连接失败"
 
             try {
-                // 方案1：标准SPP UUID连接
                 try {
                     socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
                 } catch (e: Exception) {
                     errorMsg = "创建通道失败"
                 }
 
-                // 方案2：反射兜底，兼容所有小众ELM327适配器
                 if (socket == null) {
                     try {
                         val method = device.javaClass.getMethod(
@@ -700,7 +697,6 @@ class MainActivity : AppCompatActivity() {
                     throw IOException(errorMsg)
                 }
 
-                // 5秒超时连接
                 val connectJob = Thread {
                     try {
                         socket.connect()
@@ -720,7 +716,6 @@ class MainActivity : AppCompatActivity() {
                 inputStream = socket.inputStream
                 outputStream = socket.outputStream
 
-                // ELM327初始化
                 sendCommand("ATZ")
                 Thread.sleep(600)
                 sendCommand("ATE0")
@@ -734,7 +729,6 @@ class MainActivity : AppCompatActivity() {
 
                 isPolling = true
                 isReconnecting = false
-                connectSuccess = true
 
                 readVIN()
 
@@ -1691,340 +1685,4 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val valueTv = TextView(this).apply {
-                text = "-- $unit"
-                setTextColor(Color.parseColor("#FF9800"))
-                textSize = 16f
-                gravity = Gravity.END
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-                tag = "rt_$key"
-            }
-            row.addView(labelTv)
-            row.addView(valueTv)
-            container.addView(row)
-        }
-
-        scrollView.addView(container)
-        return scrollView
-    }
-
-    private fun buildDashboardPage(): View {
-        val mainLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(4.dp(), 4.dp(), 4.dp(), 4.dp())
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        }
-
-        val row1 = buildRow()
-        tvRpm = buildItem("0\nrpm", "#ffffff", 22)
-        tvBoost = buildItem("0.0\nbar", "#FF9800", 22)
-        tvAfr = buildItem("0.0\n空燃比", "#ffffff", 22)
-        tvEct = buildItem("0\n℃水温", "#4CAF50", 22)
-        row1.addView(tvRpm, buildItemParam())
-        row1.addView(tvBoost, buildItemParam())
-        row1.addView(tvAfr, buildItemParam())
-        row1.addView(tvEct, buildItemParam())
-
-        val row2 = buildRow()
-        tvIat = buildItem("0\n℃进气", "#ffffff", 18)
-        tvLoad = buildItem("0\n%负荷", "#ffffff", 18)
-        tvThrottle = buildItem("0\n%节气门", "#ffffff", 18)
-        tvStft = buildItem("0.0\n%短修", "#ffffff", 18)
-        row2.addView(tvIat, buildItemParam())
-        row2.addView(tvLoad, buildItemParam())
-        row2.addView(tvThrottle, buildItemParam())
-        row2.addView(tvStft, buildItemParam())
-
-        val row3 = buildRow()
-        tvMap = buildItem("0\nkPa歧管", "#ffffff", 18)
-        tvSpeed = buildItem("0\nkm/h", "#ffffff", 18)
-        tvMaf = buildItem("0.0\ng/s进气", "#ffffff", 18)
-        tvLtft = buildItem("0.0\n%长修", "#ffffff", 18)
-        row3.addView(tvMap, buildItemParam())
-        row3.addView(tvSpeed, buildItemParam())
-        row3.addView(tvMaf, buildItemParam())
-        row3.addView(tvLtft, buildItemParam())
-
-        mainLayout.addView(row1, buildRowParam())
-        mainLayout.addView(row2, buildRowParam())
-        mainLayout.addView(row3, buildRowParam())
-        return mainLayout
-    }
-
-    inner class MultiWaveView(context: android.content.Context) : View(context) {
-        private val channels = mutableListOf<WaveChannel>()
-        private val maxPoints = 200
-
-        inner class WaveChannel(val name: String, val color: Int) {
-            val values = LinkedBlockingQueue<Float>(maxPoints)
-            val paint = Paint().apply {
-                this.color = color
-                strokeWidth = 2f
-                style = Paint.Style.STROKE
-                isAntiAlias = true
-            }
-
-            fun addValue(value: Float) {
-                if (values.size >= maxPoints) values.poll()
-                values.offer(value)
-            }
-        }
-
-        fun addChannel(name: String, color: Int) {
-            channels.add(WaveChannel(name, color))
-        }
-
-        fun addValue(index: Int, value: Float) {
-            if (index in channels.indices) {
-                channels[index].addValue(value)
-                postInvalidate()
-            }
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            if (channels.isEmpty()) return
-
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val stepX = w / (maxPoints - 1)
-            val maxValue = 255f
-
-            channels.forEach { channel ->
-                if (channel.values.size < 2) return@forEach
-                var lastX = 0f
-                var lastY = h
-                var index = 0
-
-                channel.values.forEach { value ->
-                    val x = index * stepX
-                    val y = h - (value.coerceAtLeast(0f) / maxValue) * h
-                    canvas.drawLine(lastX, lastY, x, y, channel.paint)
-                    lastX = x
-                    lastY = y
-                    index++
-                }
-            }
-        }
-    }
-
-    private fun buildRow(): LinearLayout {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            weightSum = 4f
-        }
-    }
-
-    private fun buildRowParam(): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            0,
-            1f
-        ).apply {
-            topMargin = 3.dp()
-        }
-    }
-
-    private fun buildItemParam(): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(
-            0,
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            1f
-        ).apply {
-            marginEnd = 3.dp()
-        }
-    }
-
-    private fun buildItem(text: String, color: String, sizeSp: Int): TextView {
-        return TextView(this).apply {
-            this.text = text
-            setTextColor(Color.parseColor(color))
-            textSize = sizeSp.toFloat()
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#1e1e1e"))
-        }
-    }
-
-    private fun Int.dp(): Int {
-        val density = resources.displayMetrics.density
-        return (this * density).toInt()
-    }
-
-    private fun startPolling() {
-        val cmds = listOf(
-            "010C", "010B", "0105", "010F",
-            "0104", "0111", "0106", "0107",
-            "010D", "0110", "0133", "0134",
-            "0142", "010E"
-        )
-
-        Thread {
-            while (isPolling && bluetoothSocket?.isConnected == true) {
-                try {
-                    for (cmd in cmds) {
-                        if (!isPolling) break
-                        sendCommand(cmd)
-                        val resp = readResponse()
-                        dataMap[cmd] = parseResponse(cmd, resp)
-                    }
-
-                    val now = System.currentTimeMillis()
-                    val dt = (now - lastTime) / 1000f
-                    lastTime = now
-
-                    runOnUiThread { updateAllUI(dt) }
-                    writeCsvLog()
-                    Thread.sleep(200)
-                } catch (e: Exception) {
-                    isPolling = false
-                    startReconnectLoop()
-                    break
-                }
-            }
-        }.start()
-    }
-
-    private fun sendCommand(cmd: String) {
-        try {
-            outputStream?.write((cmd + "\r").toByteArray())
-            outputStream?.flush()
-        } catch (e: Exception) { }
-    }
-
-    private fun readResponse(): String {
-        return try {
-            val buffer = ByteArray(1024)
-            Thread.sleep(50)
-            val len = inputStream?.read(buffer) ?: 0
-            String(buffer, 0, len).trim()
-        } catch (e: Exception) {
-            throw e
-        }
-    }
-
-    private fun parseResponse(cmd: String, response: String): Float {
-        return try {
-            val bytes = response.trim().split(" ").map { it.toIntOrNull(16) ?: 0 }
-            if (bytes.size < 3) return 0f
-            val a = bytes[2]
-            val b = if (bytes.size > 3) bytes[3] else 0
-
-            when (cmd) {
-                "010C" -> (a * 256 + b) / 4f
-                "0105", "010F" -> (a - 40).toFloat()
-                "0104", "0111" -> a * 100f / 255f
-                "0106", "0107" -> (a - 128) * 100f / 128f
-                "010D" -> a.toFloat()
-                "010B", "0133" -> a.toFloat()
-                "0110" -> (a * 256 + b) / 100f
-                "0134" -> (a * 256 + b) / 32768f * 14.7f
-                "0142" -> (a * 256 + b) / 1000f
-                "010E" -> (a - 64).toFloat()
-                else -> 0f
-            }
-        } catch (e: Exception) {
-            0f
-        }
-    }
-
-    private fun updateAllUI(dt: Float) {
-        try {
-            val rpm = dataMap["010C"] ?: 0f
-            val map = dataMap["010B"] ?: 0f
-            val atm = dataMap["0133"] ?: 101.3f
-            val boost = (map - atm) / 100f
-            val ect = dataMap["0105"] ?: 0f
-            val iat = dataMap["010F"] ?: 0f
-            val battery = dataMap["0142"] ?: 0f
-            val ignAdv = dataMap["010E"] ?: 0f
-            val throttle = dataMap["0111"] ?: 0f
-            val speed = dataMap["010D"] ?: 0f
-            val maf = dataMap["0110"] ?: 0f
-
-            val speedMs = speed / 3.6f
-            tripDistance += speedMs * dt / 1000f
-            tripFuelUsed += calcInstantFuel() * dt / 3600f
-
-            currentPower = calcPower(rpm, maf)
-            currentTorque = if (rpm > 1000f) currentPower * 9550 / rpm else 0f
-
-            if (rpm > tripMaxRpm) tripMaxRpm = rpm
-            if (boost > tripMaxBoost) tripMaxBoost = boost
-            if (ect > tripMaxEct) tripMaxEct = ect
-            if (dataMap["0104"] ?: 0f > tripMaxLoad) tripMaxLoad = dataMap["0104"] ?: 0f
-            if (currentPower > tripMaxPower) tripMaxPower = currentPower
-
-            if (speed > 0 && lastSpeed == 0f && !accelTesting) {
-                accelTesting = true
-                accelStartTs = System.currentTimeMillis()
-            }
-            if (accelTesting) {
-                if (speed >= 60 && accel060 == 0f) {
-                    accel060 = (System.currentTimeMillis() - accelStartTs) / 1000f
-                }
-                if (speed >= 100 && accel0100 == 0f) {
-                    accel0100 = (System.currentTimeMillis() - accelStartTs) / 1000f
-                    accelTesting = false
-                }
-            }
-            if (speed == 0f) {
-                accelTesting = false
-                accel060 = 0f
-                accel0100 = 0f
-            }
-            lastSpeed = speed
-
-            if (lastIgnAdvance > 0 && ignAdv < lastIgnAdvance - WARN_KNOCK_RETARD) {
-                knockRetardCount++
-                if (!warnKnock) {
-                    warnKnock = true
-                    toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 200)
-                }
-            }
-            lastIgnAdvance = ignAdv
-
-            val ambientTemp = 25f
-            val pressureRatio = map / atm
-            val idealIat = ambientTemp * pressureRatio.pow(0.286f).toFloat()
-            val intercoolerEff = ((idealIat - ambientTemp) - (iat - ambientTemp)) / (idealIat - ambientTemp) * 100f
-
-            idleVoltage = battery
-            batteryRating = getBatteryRating(battery)
-
-            tvRpm.text = "${String.format("%.0f", rpm)}\nrpm"
-
-            tvBoost.text = "${String.format("%.1f", boost)}\nbar"
-            val boostColor = if (boost >= WARN_BOOST) Color.RED else Color.parseColor("#FF9800")
-            tvBoost.setTextColor(boostColor)
-            if (boost >= WARN_BOOST && !warnBoost) {
-                warnBoost = true
-                toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 300)
-            } else if (boost < WARN_BOOST - 0.1f) {
-                warnBoost = false
-            }
-
-            tvAfr.text = "${String.format("%.1f", dataMap["0134"] ?: 14.7f)}\n空燃比"
-
-            tvEct.text = "${String.format("%.0f", ect)}\n℃水温"
-            val ectColor = if (ect >= WARN_ECT) Color.RED else Color.parseColor("#4CAF50")
-            tvEct.setTextColor(ectColor)
-            if (ect >= WARN_ECT && !warnEct) {
-                warnEct = true
-                toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 500)
-            } else if (ect < WARN_ECT - 2f) {
-                warnEct = false
-            }
-
-            tvIat.text = "${String.format("%.0f", iat)}\n℃进气"
-            tvLoad.text = "${String.format("%.0f", dataMap["0104"] ?: 0f)}\n%负荷"
-            tvThrottle.text = "${String.format("%.0f", throttle)}\n%节气门"
-            tvStft.text = "${String.format("%.1f", dataMap["0106"] ?: 0f)}\n%短修"
-            tvMap.text = "${String.format("%.0f", map)}\nkPa歧管"
-            tvSpeed.text = "${String.format("%.0f", speed)}\nkm/h"
-            tvMaf.text = "${String.format("%.1f", maf)}\ng/s进气"
-            tvLtft.text = "${String.format("%.1f", dataMap["0107"] ?: 0f)}\n%长
+                text =
