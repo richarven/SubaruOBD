@@ -196,6 +196,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scanDialog: AlertDialog
     private lateinit var scanDeviceListAdapter: ArrayAdapter<String>
     private var currentConnectionDialog: AlertDialog? = null
+    private var pendingConnectDevice: BluetoothDevice? = null
 
     private val obdNameKeywords = listOf(
         "ELM", "OBD", "OBDII", "OBD-II",
@@ -217,6 +218,25 @@ class MainActivity : AppCompatActivity() {
                     isScanning = false
                     runOnUiThread {
                         Toast.makeText(this@MainActivity, "扫描完成", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                    val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                    val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
+                    if (device != null && device.address == pendingConnectDevice?.address) {
+                        when (state) {
+                            BluetoothDevice.BOND_BONDED -> {
+                                pendingConnectDevice = null
+                                connectToDevice(device)
+                            }
+                            BluetoothDevice.BOND_NONE -> {
+                                pendingConnectDevice = null
+                                runOnUiThread {
+                                    tvElmStatus.text = "ELM：配对失败"
+                                    Toast.makeText(this@MainActivity, "配对失败，请检查密码", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -470,13 +490,12 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-        private fun showDeviceListDialog(onDeviceSelected: (BluetoothDevice) -> Unit = {}) {
+    private fun showDeviceListDialog(onDeviceSelected: (BluetoothDevice) -> Unit = {}) {
         try {
             scannedDevices.clear()
             val bondedDevices = bluetoothAdapter?.bondedDevices ?: listOf()
             scannedDevices.addAll(bondedDevices)
 
-            // 初始排序
             val initialList = sortDevicesByObdPriority(scannedDevices)
             val deviceNames = initialList.map { formatDeviceName(it) }.toMutableList()
             scanDeviceListAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, deviceNames)
@@ -484,7 +503,6 @@ class MainActivity : AppCompatActivity() {
             val listView = ListView(this).apply {
                 adapter = scanDeviceListAdapter
                 onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
-                    // 关键修复：点击时实时获取当前排序后的列表，不用初始静态变量
                     val currentList = sortDevicesByObdPriority(scannedDevices)
                     if (position !in currentList.indices) {
                         Toast.makeText(this@MainActivity, "设备无效，请重新扫描", Toast.LENGTH_SHORT).show()
@@ -496,14 +514,30 @@ class MainActivity : AppCompatActivity() {
                     scanDialog.dismiss()
                     isReconnecting = false
 
-                    // 停止扫描后延迟300ms再连接，避免蓝牙芯片被扫描占用导致连接失败
-                    Thread {
-                        Thread.sleep(300)
-                        runOnUiThread {
-                            onDeviceSelected(device)
-                            connectToDevice(device)
+                    tvElmStatus.text = "ELM：处理中..."
+
+                    if (device.bondState == BluetoothDevice.BOND_BONDED) {
+                        Thread {
+                            Thread.sleep(300)
+                            runOnUiThread {
+                                onDeviceSelected(device)
+                                connectToDevice(device)
+                            }
+                        }.start()
+                    } else {
+                        pendingConnectDevice = device
+                        try {
+                            val filter = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+                            registerReceiver(bluetoothReceiver, filter)
+                            device.createBond()
+                            tvElmStatus.text = "ELM：等待配对..."
+                            Toast.makeText(this@MainActivity, "请输入配对密码（默认1234或0000）", Toast.LENGTH_LONG).show()
+                        } catch (e: Exception) {
+                            pendingConnectDevice = null
+                            tvElmStatus.text = "ELM：配对失败"
+                            Toast.makeText(this@MainActivity, "发起配对失败", Toast.LENGTH_SHORT).show()
                         }
-                    }.start()
+                    }
                 }
             }
 
@@ -631,10 +665,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-        private fun connectToDevice(device: BluetoothDevice) {
+    private fun connectToDevice(device: BluetoothDevice) {
         disconnect()
         lastConnectedDevice = device
-        // 点击后立刻更新状态，杜绝“点了没反应”
         tvElmStatus.text = "ELM：连接中..."
 
         Thread {
@@ -643,14 +676,6 @@ class MainActivity : AppCompatActivity() {
             var errorMsg = "连接失败"
 
             try {
-                // 先检查设备配对状态
-                if (device.bondState != BluetoothDevice.BOND_BONDED) {
-                    runOnUiThread {
-                        Toast.makeText(this@MainActivity, "请先在系统蓝牙中配对该设备", Toast.LENGTH_LONG).show()
-                    }
-                    throw IOException("设备未配对")
-                }
-
                 // 方案1：标准SPP UUID连接
                 try {
                     socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
@@ -2002,164 +2027,4 @@ class MainActivity : AppCompatActivity() {
             tvMap.text = "${String.format("%.0f", map)}\nkPa歧管"
             tvSpeed.text = "${String.format("%.0f", speed)}\nkm/h"
             tvMaf.text = "${String.format("%.1f", maf)}\ng/s进气"
-            tvLtft.text = "${String.format("%.1f", dataMap["0107"] ?: 0f)}\n%长修"
-
-            tvBattery.text = "电瓶：${String.format("%.1f", battery)} V"
-
-            if (::boostWaveView.isInitialized) {
-                boostWaveView.addValue(0, boost.coerceAtLeast(0f) * 200)
-                boostWaveView.addValue(1, rpm / 30f)
-                boostWaveView.addValue(2, throttle * 2.5f)
-            }
-
-            updateRealtimePage(boost, intercoolerEff)
-
-            if (throttle > 30f && lastThrottle <= 20f && !isLagTesting) {
-                isLagTesting = true
-                boostStartTs = System.currentTimeMillis()
-            }
-            if (isLagTesting && boost >= 0.5f) {
-                lagTestResult = (System.currentTimeMillis() - boostStartTs) / 1000f
-                isLagTesting = false
-            }
-            lastThrottle = throttle
-
-        } catch (e: Exception) { }
-    }
-
-    private fun updateRealtimePage(boost: Float, intercoolerEff: Float) {
-        try {
-            val map2 = mapOf(
-                "rt_010C" to "${String.format("%.0f", dataMap["010C"] ?: 0f)} rpm",
-                "rt_BOOST" to "${String.format("%.2f", boost)} bar",
-                "rt_0105" to "${String.format("%.0f", dataMap["0105"] ?: 0f)} ℃",
-                "rt_010F" to "${String.format("%.0f", dataMap["010F"] ?: 0f)} ℃",
-                "rt_0104" to "${String.format("%.1f", dataMap["0104"] ?: 0f)} %",
-                "rt_0111" to "${String.format("%.1f", dataMap["0111"] ?: 0f)} %",
-                "rt_0106" to "${String.format("%.1f", dataMap["0106"] ?: 0f)} %",
-                "rt_0107" to "${String.format("%.1f", dataMap["0107"] ?: 0f)} %",
-                "rt_010B" to "${String.format("%.0f", dataMap["010B"] ?: 0f)} kPa",
-                "rt_010D" to "${String.format("%.0f", dataMap["010D"] ?: 0f)} km/h",
-                "rt_0110" to "${String.format("%.2f", dataMap["0110"] ?: 0f)} g/s",
-                "rt_0134" to String.format("%.2f", dataMap["0134"] ?: 14.7f),
-                "rt_010E" to "${String.format("%.1f", dataMap["010E"] ?: 0f)} °",
-                "rt_EFF" to "${String.format("%.0f", intercoolerEff.coerceIn(0f, 100f))} %",
-                "rt_POWER" to "${String.format("%.0f", currentPower)} PS",
-                "rt_TORQUE" to "${String.format("%.0f", currentTorque)} N·m",
-                "rt_0142" to "${String.format("%.2f", dataMap["0142"] ?: 0f)} V"
-            )
-
-            map2.forEach { (tag, value) ->
-                contentContainer.findViewWithTag<TextView>(tag)?.text = value
-            }
-        } catch (e: Exception) { }
-    }
-
-    private fun calcInstantFuel(): Float {
-        val rpm = dataMap["010C"] ?: 0f
-        val load = dataMap["0104"] ?: 0f
-        return ENGINE_DISPLACEMENT * rpm * load / 1000f * 0.08f
-    }
-
-    private fun calcPower(rpm: Float, maf: Float): Float {
-        if (rpm < 500f) return 0f
-        val airMassKgS = maf / 1000f
-        val fuelMassKgS = airMassKgS / 14.7f
-        val fuelEnergy = fuelMassKgS * 44000f
-        val efficiency = 0.25f
-        val powerKw = fuelEnergy * efficiency
-        return powerKw * 1.36f
-    }
-
-    private fun getBatteryRating(volt: Float): String {
-        return when {
-            volt >= 13.8f -> "优秀"
-            volt >= 13.4f -> "良好"
-            volt >= 12.6f -> "一般"
-            volt >= 12.0f -> "偏弱，建议检查"
-            else -> "异常，尽快检修"
-        }
-    }
-
-    private fun writeCsvLog() {
-        if (!isLogging || logWriter == null) return
-        try {
-            val time = logTimeFormat.format(Date())
-            val line = listOf(
-                time,
-                String.format("%.0f", dataMap["010C"] ?: 0f),
-                String.format("%.2f", (dataMap["010B"] ?: 0f) - (dataMap["0133"] ?: 101.3f) / 100f),
-                String.format("%.0f", dataMap["0105"] ?: 0f),
-                String.format("%.0f", dataMap["010F"] ?: 0f),
-                String.format("%.2f", dataMap["0134"] ?: 14.7f),
-                String.format("%.1f", dataMap["0104"] ?: 0f),
-                String.format("%.1f", dataMap["0111"] ?: 0f),
-                String.format("%.1f", dataMap["0106"] ?: 0f),
-                String.format("%.1f", dataMap["0107"] ?: 0f),
-                String.format("%.0f", dataMap["010B"] ?: 0f),
-                String.format("%.0f", dataMap["010D"] ?: 0f),
-                String.format("%.2f", dataMap["0110"] ?: 0f),
-                String.format("%.1f", dataMap["010E"] ?: 0f),
-                String.format("%.0f", currentPower),
-                String.format("%.0f", currentTorque)
-            ).joinToString(",")
-            logWriter?.write(line + "\n")
-            logWriter?.flush()
-        } catch (e: Exception) { }
-    }
-
-    private fun clearFaultCodes() {
-        AlertDialog.Builder(this)
-            .setTitle("确认清除")
-            .setMessage("确定要清除所有故障码和冻结帧数据吗？")
-            .setPositiveButton("确定") { _, _ ->
-                Thread {
-                    try {
-                        sendCommand("04")
-                        readResponse()
-                        runOnUiThread {
-                            Toast.makeText(this, "故障码已清除", Toast.LENGTH_SHORT).show()
-                            tvFaultResult.text = "已清除，请重新检测"
-                            knockRetardCount = 0
-                            faultParts.clear()
-                        }
-                    } catch (e: Exception) {
-                        runOnUiThread { Toast.makeText(this, "清除失败", Toast.LENGTH_SHORT).show() }
-                    }
-                }.start()
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun showTurboCoolTip() {
-        if (tripMaxBoost > 0.5f) {
-            AlertDialog.Builder(this)
-                .setTitle("涡轮保护提示")
-                .setMessage("本次行驶增压较高，建议怠速运转30-60秒，待涡轮冷却后再熄火，延长涡轮使用寿命。")
-                .setPositiveButton("知道了", null)
-                .show()
-        }
-    }
-
-    override fun onBackPressed() {
-        showTurboCoolTip()
-        super.onBackPressed()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        disconnect()
-        lastConnectedDevice = null
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        try {
-            stopBluetoothScan()
-        } catch (e: Exception) { }
-        try {
-            logWriter?.close()
-        } catch (e: Exception) { }
-        try {
-            toneGenerator.release()
-        } catch (e: Exception) { }
-    }
-}
+            tvLtft.text = "${String.format("%.1f", dataMap["0107"] ?: 0f)}\n%长
