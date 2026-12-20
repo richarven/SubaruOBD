@@ -1450,7 +1450,6 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(16.dp(), 16.dp(), 16.dp(), 16.dp())
         }
-
         val title = TextView(this).apply {
             text = "动力系统拓扑图"
             setTextColor(Color.WHITE)
@@ -2070,4 +2069,74 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) { }
     }
 
-    private fun calc
+    private fun calcInstantFuel(): Float {
+        val rpm = dataMap["010C"] ?: 0f
+        val load = dataMap["0104"] ?: 0f
+        return ENGINE_DISPLACEMENT * rpm * load / 1000f * 0.08f
+    }
+
+    private fun getBatteryRating(volt: Float): String {
+        return when {
+            volt >= 13.8f -> "优秀"
+            volt >= 13.4f -> "良好"
+            volt >= 12.6f -> "一般"
+            volt >= 12.0f -> "偏弱，建议检查"
+            else -> "异常，尽快检修"
+        }
+    }
+
+    private fun clearFaultCodes() {
+        AlertDialog.Builder(this)
+            .setTitle("确认清除")
+            .setMessage("确定要清除所有故障码和冻结帧数据吗？")
+            .setPositiveButton("确定") { _, _ ->
+                Thread {
+                    try {
+                        sendCommand("04")
+                        readResponse()
+                        runOnUiThread {
+                            Toast.makeText(this, "故障码已清除", Toast.LENGTH_SHORT).show()
+                            tvFaultResult.text = "已清除，请重新检测"
+                            knockRetardCount = 0
+                            faultParts.clear()
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { Toast.makeText(this, "清除失败", Toast.LENGTH_SHORT).show() }
+                    }
+                }.start()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showTurboCoolTip() {
+        if (tripMaxBoost > 0.5f) {
+            AlertDialog.Builder(this)
+                .setTitle("涡轮保护提示")
+                .setMessage("本次行驶增压较高，建议怠速运转30-60秒，待涡轮冷却后再熄火，延长涡轮使用寿命。")
+                .setPositiveButton("知道了", null)
+                .show()
+        }
+    }
+
+    override fun onBackPressed() {
+        showTurboCoolTip()
+        super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        disconnect()
+        lastConnectedDevice = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        try {
+            stopBluetoothScan()
+        } catch (e: Exception) { }
+        try {
+            logWriter?.close()
+        } catch (e: Exception) { }
+        try {
+            toneGenerator.release()
+        } catch (e: Exception) { }
+    }
+}
