@@ -1776,4 +1776,151 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas
+            super.onDraw(canvas)
+            if (channels.isEmpty()) return
+
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val stepX = w / (maxPoints - 1)
+            val maxValue = 255f
+
+            channels.forEach { channel ->
+                if (channel.values.size < 2) return@forEach
+                var lastX = 0f
+                var lastY = h
+                var index = 0
+
+                channel.values.forEach { value ->
+                    val x = index * stepX
+                    val y = h - (value.coerceAtLeast(0f) / maxValue) * h
+                    canvas.drawLine(lastX, lastY, x, y, channel.paint)
+                    lastX = x
+                    lastY = y
+                    index++
+                }
+            }
+        }
+    }
+
+    private fun buildRow(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 4f
+        }
+    }
+
+    private fun buildRowParam(): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ).apply {
+            topMargin = 3.dp()
+        }
+    }
+
+    private fun buildItemParam(): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(
+            0,
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            1f
+        ).apply {
+            marginEnd = 3.dp()
+        }
+    }
+
+    private fun buildItem(text: String, color: String, sizeSp: Int): TextView {
+        return TextView(this).apply {
+            this.text = text
+            setTextColor(Color.parseColor(color))
+            textSize = sizeSp.toFloat()
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#1e1e1e"))
+        }
+    }
+
+    private fun Int.dp(): Int {
+        val density = resources.displayMetrics.density
+        return (this * density).toInt()
+    }
+
+    private fun startPolling() {
+        val cmds = listOf(
+            "010C", "010B", "0105", "010F",
+            "0104", "0111", "0106", "0107",
+            "010D", "0110", "0133", "0134",
+            "0142", "010E"
+        )
+
+        Thread {
+            while (isPolling && bluetoothSocket?.isConnected == true) {
+                try {
+                    for (cmd in cmds) {
+                        if (!isPolling) break
+                        sendCommand(cmd)
+                        val resp = readResponse()
+                        dataMap[cmd] = parseResponse(cmd, resp)
+                    }
+
+                    val now = System.currentTimeMillis()
+                    val dt = (now - lastTime) / 1000f
+                    lastTime = now
+
+                    runOnUiThread { updateAllUI(dt) }
+                    writeCsvLog()
+                    Thread.sleep(200)
+                } catch (e: Exception) {
+                    isPolling = false
+                    startReconnectLoop()
+                    break
+                }
+            }
+        }.start()
+    }
+
+    private fun sendCommand(cmd: String) {
+        try {
+            outputStream?.write((cmd + "\r").toByteArray())
+            outputStream?.flush()
+        } catch (e: Exception) { }
+    }
+
+    private fun readResponse(): String {
+        return try {
+            val buffer = ByteArray(1024)
+            Thread.sleep(50)
+            val len = inputStream?.read(buffer) ?: 0
+            String(buffer, 0, len).trim()
+        } catch (e: Exception) {
+            throw e
+        }
+    }
+
+    private fun parseResponse(cmd: String, response: String): Float {
+        return try {
+            val bytes = response.trim().split(" ").map { it.toIntOrNull(16) ?: 0 }
+            if (bytes.size < 3) return 0f
+            val a = bytes[2]
+            val b = if (bytes.size > 3) bytes[3] else 0
+
+            when (cmd) {
+                "010C" -> (a * 256 + b) / 4f
+                "0105", "010F" -> (a - 40).toFloat()
+                "0104", "0111" -> a * 100f / 255f
+                "0106", "0107" -> (a - 128) * 100f / 128f
+                "010D" -> a.toFloat()
+                "010B", "0133" -> a.toFloat()
+                "0110" -> (a * 256 + b) / 100f
+                "0134" -> (a * 256 + b) / 32768f * 14.7f
+                "0142" -> (a * 256 + b) / 1000f
+                "010E" -> (a - 64).toFloat()
+                else -> 0f
+            }
+        } catch (e: Exception) {
+            0f
+        }
+    }
+
+    private fun updateAllUI(dt: Float) {
+        try {
+            val rpm = dataMap["010C"] ?: 0f
